@@ -47,6 +47,8 @@ namespace PillarsAbove
         [SerializeField] private Vector2 verticalRange = new Vector2(-8f, 18f);
 
         private bool gestureActive;
+        private bool wireframeRenderActive;
+        private bool previousWireframe;
         private Vector3 lastMousePosition;
 #if UNITY_EDITOR_OSX || UNITY_STANDALONE_OSX
         private CGPoint savedCursorPosition;
@@ -181,13 +183,38 @@ namespace PillarsAbove
 #endif
         }
 
+        private void OnPreRender()
+        {
+            if (!Application.isFocused || !Input.GetKey(KeyCode.Tab)) return;
+            previousWireframe = GL.wireframe;
+            wireframeRenderActive = true;
+            GL.wireframe = true;
+        }
+
+        private void OnPostRender()
+        {
+            RestoreWireframe();
+        }
+
+        private void RestoreWireframe()
+        {
+            if (!wireframeRenderActive) return;
+            GL.wireframe = previousWireframe;
+            wireframeRenderActive = false;
+        }
+
         private void OnApplicationFocus(bool focused)
         {
-            if (!focused) SetGestureCursor(false);
+            if (!focused)
+            {
+                RestoreWireframe();
+                SetGestureCursor(false);
+            }
         }
 
         private void OnDisable()
         {
+            RestoreWireframe();
             SetGestureCursor(false);
         }
     }
