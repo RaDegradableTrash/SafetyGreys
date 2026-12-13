@@ -35,14 +35,15 @@ namespace PillarsAbove.BuildingTiles
             return insideCornerPrefab;
         }
 
-        private static bool TryGetInsideCorner(Vector3 point, out InsideCornerCap cap)
+        private static bool TryGetInsideCorner(Vector3 point, string componentMember, out InsideCornerCap cap)
         {
             cap = null;
             var vertex = VertexKey(point);
-            if (!cellVertexCells.TryGetValue(vertex, out var touching) || touching.Count < 3) return false;
+            var touching = VertexComponent(vertex, componentMember);
+            if (touching.Count != 3) return false;
             foreach (var key in touching)
             {
-                if (VertexComponent(vertex, key).Count != 3) continue;
+
                 var cell = cells[key];
                 var octant = FindCorner(cell.WorldCorners, vertex);
                 if (octant < 0) continue;

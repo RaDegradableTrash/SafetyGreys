@@ -78,27 +78,17 @@ namespace PillarsAbove.BuildingTiles
             }
         }
 
-        private static VertexJoint GetVertexJoint(Vector3Int vertex, BuildingTileCatalog catalog)
+        private static VertexJoint GetVertexJoint(Vector3Int vertex, BuildingTileCatalog catalog, List<string> participants)
         {
-            if (!cellVertexCells.TryGetValue(vertex, out var participants) || participants.Count < 2)
-                return null;
-
+            if (participants.Count < 2) return null;
             LoadVertexJointRules(catalog);
-            var radial = GetRadialCap(vertex, participants);
-            if (radial != null || participants.Count < 4) return radial;
-            if (vertexJointRules.Count == 0) return null;
-            List<string> connected = null;
-            foreach (var key in participants)
-            {
-                var component = VertexComponent(vertex, key);
-                if (connected == null || component.Count > connected.Count) connected = component;
-            }
-            var cubical = connected.Count <= 7 ? GetCubicalVertexJoint(vertex, connected) : null;
-            var result = cubical ?? GetThreeFaceRecess(vertex, connected);
-            if (result != null) result.Participants = new HashSet<string>(connected);
+            var result = GetRadialCap(vertex, participants);
+            if (result == null && participants.Count >= 4 && vertexJointRules.Count != 0)
+                result = (participants.Count <= 7 ? GetCubicalVertexJoint(vertex, participants) : null)
+                    ?? GetThreeFaceRecess(vertex, participants);
+            if (result != null) result.Participants = new HashSet<string>(participants);
             return result;
         }
-
         private static List<string> VertexComponent(Vector3Int vertex, string start)
         {
             var result = new List<string>();

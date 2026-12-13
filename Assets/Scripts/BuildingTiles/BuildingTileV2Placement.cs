@@ -418,7 +418,7 @@ namespace PillarsAbove.BuildingTiles
             };
 
             var gainedNeighbors = RegisterCellFaces(cellKey, worldCellCorners);
-            var joints = new Dictionary<Vector3Int, VertexJoint>();
+            var joints = new Dictionary<(Vector3Int Vertex, string Component), VertexJoint>();
             SpawnOctantsForCell(cellKey, joints);
             if (cells[cellKey].AnimatePlacement)
             {
@@ -781,7 +781,7 @@ namespace PillarsAbove.BuildingTiles
                 animator.PlayRemoveAndDestroy();
             }
 
-            var joints = new Dictionary<Vector3Int, VertexJoint>();
+            var joints = new Dictionary<(Vector3Int Vertex, string Component), VertexJoint>();
             foreach (var neighborKey in lostNeighbors)
             {
                 if (cells.TryGetValue(neighborKey, out var neighbor))
@@ -825,7 +825,7 @@ namespace PillarsAbove.BuildingTiles
                     neighbors.UnionWith(keys);
                 }
             }
-            var joints = new Dictionary<Vector3Int, VertexJoint>();
+            var joints = new Dictionary<(Vector3Int Vertex, string Component), VertexJoint>();
             foreach (var key in neighbors)
             {
                 SpawnOctantsForCell(key, joints);
@@ -921,7 +921,7 @@ namespace PillarsAbove.BuildingTiles
             }
             return lost;
         }
-        private static void SpawnOctantsForCell(string cellKey, Dictionary<Vector3Int, VertexJoint> joints)
+        private static void SpawnOctantsForCell(string cellKey, Dictionary<(Vector3Int Vertex, string Component), VertexJoint> joints)
         {
             if (!cells.TryGetValue(cellKey, out var record)) return;
             if (record.Container == null) return;
@@ -945,10 +945,14 @@ namespace PillarsAbove.BuildingTiles
             for (var octant = 0; octant < 8; octant++)
             {
                 var vertex = VertexKey(record.WorldCorners[octant]);
-                if (!joints.TryGetValue(vertex, out var joint))
+                var component = VertexComponent(vertex, cellKey);
+                component.Sort(System.StringComparer.Ordinal);
+                var jointKey = (vertex, component[0]);
+                signatureBuilder += octant + "-component:" + string.Join(",", component) + ";";
+                if (!joints.TryGetValue(jointKey, out var joint))
                 {
-                    joint = GetVertexJoint(vertex, catalog);
-                    joints.Add(vertex, joint);
+                    joint = GetVertexJoint(vertex, catalog, component);
+                    joints.Add(jointKey, joint);
                 }
                 if (joint != null && joint.Participants != null && !joint.Participants.Contains(cellKey)) joint = null;
                 if (joint != null)
@@ -964,7 +968,7 @@ namespace PillarsAbove.BuildingTiles
                     }
                     continue;
                 }
-                if (cornerPrefab != null && TryGetInsideCorner(record.WorldCorners[octant], out var corner) &&
+                if (cornerPrefab != null && TryGetInsideCorner(record.WorldCorners[octant], cellKey, out var corner) &&
                     (cellKey == corner.AnchorKey || cellKey == corner.ArmAKey || cellKey == corner.ArmBKey))
                 {
                     if (corner.AnchorKey == cellKey)

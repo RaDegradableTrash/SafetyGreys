@@ -120,6 +120,7 @@ public static class BuildingTileV3CombinationTester
         ValidateStoneBuildingContact();
         ValidateVertexJointShells();
         ValidateSplitRadialJointShell();
+        ValidateDisconnectedRadialSectors();
         Debug.Log("V3 placement surface rules passed, including skewed multi-cell joints, removal, refill, and stone contacts.");
     }
 
@@ -222,6 +223,71 @@ public static class BuildingTileV3CombinationTester
         }
     }
 
+    private static void ValidateDisconnectedRadialSectors()
+    {
+        var spokes = new[]
+        {
+            new Vector3(-0.55f, 0f, 0f), new Vector3(-0.35f, 0f, -0.64f),
+            new Vector3(0.31f, 0f, -0.52f), new Vector3(0.58f, 0f, 0f),
+            new Vector3(0.04f, 0f, 0.29f)
+        };
+        var sectors = new BuildingTileV2Placement.FootprintSector[spokes.Length];
+        for (var index = 0; index < spokes.Length; index++)
+        {
+            var a = spokes[index];
+            var b = spokes[(index + 1) % spokes.Length];
+            var center = (a + b) * 0.87f;
+            sectors[index] = new BuildingTileV2Placement.FootprintSector(a, b, center);
+        }
+
+        var root = new GameObject("Split five-sector joint test");
+        BuildingTileV2Placement.ClearPlacementState();
+        try
+        {
+            var solid = new BuildingTileV2Placement.TileCellContext();
+            Place(2, 0);
+            var standalone = IsolatedGeometry();
+            Place(0, 0); Place(4, 0);
+            CheckIsolated();
+            BuildingTileV2Placement.RemoveCell("Sector 0, layer 0");
+            CheckIsolated();
+            Place(0, 0); CheckIsolated();
+            void CheckIsolated()
+            {
+                var isolated = root.transform.Find("Sector 2, layer 0");
+                if (isolated == null || isolated.childCount != 8)
+                    throw new InvalidOperationException("An isolated five-valence sector was consumed by another component's radial joint.");
+                if (!standalone.SequenceEqual(IsolatedGeometry()))
+                    throw new InvalidOperationException("Edge-only neighbors changed the isolated sector's surface geometry.");
+            }
+            Vector3Int[] IsolatedGeometry() => root.transform.Find("Sector 2, layer 0")
+                .GetComponentsInChildren<MeshFilter>()
+                .Where(filter => filter.sharedMesh != null)
+                .SelectMany(filter => filter.sharedMesh.vertices.Select(vertex =>
+                    Vector3Int.RoundToInt(filter.transform.TransformPoint(vertex) * 10000f)))
+                .OrderBy(vertex => vertex.x).ThenBy(vertex => vertex.y).ThenBy(vertex => vertex.z).ToArray();
+            void Place(int index, int layer)
+            {
+                var sector = sectors[index];
+                var a = 2f * sector.EdgeA;
+                var b = 2f * sector.EdgeB;
+                var opposite = 4f * sector.Center - a - b;
+                var bottom = layer * Vector3.up;
+                var top = (layer + 1) * Vector3.up;
+                var corners = new[] { bottom, a + bottom, opposite + bottom, b + bottom, top, a + top, opposite + top, b + top };
+                var key = $"Sector {index}, layer {layer}";
+                var footprint = new BuildingTileV2Placement.FootprintSector[][] { sectors, null, null, null };
+                BuildingTileV2Placement.SpawnDeformedTile(
+                    root.transform, corners, null, key, key, solidContext: solid, footprint: footprint);
+            }
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(root);
+            BuildingTileV2Placement.ClearPlacementState();
+        }
+    }
+
     private static void ValidateSplitRadialJointShell()
     {
         var spokes = new[]
@@ -253,8 +319,9 @@ public static class BuildingTileV3CombinationTester
             var modeledJoint = root.GetComponentsInChildren<BuildingTileDefinition>().Any(
                 definition => definition.PlacementRadialCapValence == 5 && definition.PlacementRadialVertexMask == 0xA3);
             var openEdges = CountOpenVertexJointEdges(edges);
-            if (!modeledJoint || openEdges != 0)
-                throw new InvalidOperationException($"Split five-sector step has {openEdges} open edges, prefab present {modeledJoint}.");
+            var isolated = root.transform.Find("Sector 2, layer 0");
+            if (modeledJoint || openEdges != 0 || isolated == null || isolated.childCount != 8)
+                throw new InvalidOperationException($"Split five-sector step must keep its edge-only branch independent: {openEdges} open edges, bridging prefab {modeledJoint}.");
 
             void Place(int index, int layer)
             {
