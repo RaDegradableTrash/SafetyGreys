@@ -260,8 +260,7 @@ namespace PillarsAbove
                 yMax = yMin + 0.1f;
             }
 
-            // Match the previous lattice density while the constrained quad layout
-            // keeps every shared planar corner within 70..110 degrees.
+            // Start with roughly equilateral triangles before pairing and subdividing them.
             var triangleRowHeight = Mathf.PI * 2f / nodesPerRing * Mathf.Sqrt(3f) * 0.5f;
             // Use an even number of intervals so the stagger matches at both tiled boundaries.
             yLevels = 2 * Mathf.Max(1, Mathf.RoundToInt((yMax - yMin) / (2f * triangleRowHeight))) + 1;
@@ -293,13 +292,10 @@ namespace PillarsAbove
             Quads = gridData.Quads;
             PartitionAfterRelaxation();
             ExtractSharedBoundaryEdges();
-            if (!gridData.HasConstrainedAngles)
-            {
-                RelaxAcuteWaterCorners();
-                RelaxWaterQuadUniformity();
-                RelaxWaterEdgeLengths();
-                RelaxWaterQuadAngles();
-            }
+            RelaxAcuteWaterCorners();
+            RelaxWaterQuadUniformity();
+            RelaxWaterEdgeLengths();
+            RelaxWaterQuadAngles();
             TownscaperGridTopology.RecalculateCentroids(gridData);
             PartitionAfterRelaxation();
             ExtractSharedBoundaryEdges();
@@ -7288,14 +7284,7 @@ namespace PillarsAbove
             {
                 throw new InvalidOperationException("Boolean partition did not create a shared pillar/water seam.");
             }
-            if (gridData.HasConstrainedAngles)
-            {
-                if (!TownscaperGridTopology.HasValidCornerAngles(gridData,
-                    TownscaperGridTopology.MinimumPlacementCornerAngle,
-                    TownscaperGridTopology.MaximumPlacementCornerAngle))
-                    throw new InvalidOperationException("Placement grid corners must remain between 70 and 110 degrees.");
-            }
-            else if (gridData.DissolvedRhombusCount == 0 || gridData.RemainingTriangleCount == 0 ||
+            if (gridData.DissolvedRhombusCount == 0 || gridData.RemainingTriangleCount == 0 ||
                 Quads.Count != gridData.DissolvedRhombusCount * 4 + gridData.RemainingTriangleCount * 3)
             {
                 throw new InvalidOperationException("Townscaper dissolution/subdivision did not produce the expected triangle and rhombus quads.");
@@ -7347,10 +7336,8 @@ namespace PillarsAbove
             float minimumPlacementAngle;
             float maximumPlacementAngle;
             int acutePlacementCornerCount;
-            var placementTargetAngle = gridData.HasConstrainedAngles
-                ? TownscaperGridTopology.MinimumPlacementCornerAngle : placementMinimumAngle;
             CalculatePlacementAngleRange(
-                placementTargetAngle,
+                placementMinimumAngle,
                 out minimumPlacementAngle,
                 out maximumPlacementAngle,
                 out acutePlacementCornerCount);
@@ -7391,7 +7378,7 @@ namespace PillarsAbove
                       ", pillarAngles=" + minimumPillarAngle.ToString("F1") + ".." + maximumPillarAngle.ToString("F1") +
                       ", pillarCornersBelow60=" + acutePillarCornerCount +
                       ", placementAngles=" + minimumPlacementAngle.ToString("F1") + ".." + maximumPlacementAngle.ToString("F1") +
-                      ", placementTargetAngle=" + placementTargetAngle.ToString("F1") +
+                      ", placementTargetAngle=" + placementMinimumAngle.ToString("F1") +
                       ", placementCornersBelowTarget=" + acutePlacementCornerCount +
                       ", cornersBelow45=" + extremeCornerCount45 +
                       ", cornersBelow40=" + extremeCornerCount40 +

@@ -370,43 +370,8 @@ public static class BuildingTileV3CombinationTester
             throw new InvalidOperationException("Joint deformation changed the neighboring tile boundary.");
         Debug.Log($"Joint deformation audit passed: tangent jump {jump:F6}, control points and outer boundary preserved.");
     }
-    public static void RunPlacementGridAngleAudit()
-    {
-        var minimum = 180f;
-        var maximum = 0f;
-        foreach (var resolution in new[] { 8, 18, 27 })
-        foreach (var seed in new[] { 0, 1, 42, 18731, -9281 })
-        {
-            var grid = TownscaperGridTopology.GenerateSoftQuadGrid(resolution, 21, -3.1f, 3.1f, seed);
-            if (!TownscaperGridTopology.HasValidCornerAngles(grid, 70f, 110f))
-                throw new InvalidOperationException($"Placement grid angle bound failed for resolution {resolution}, seed {seed}.");
-            var repeat = TownscaperGridTopology.GenerateSoftQuadGrid(resolution, 21, -3.1f, 3.1f, seed);
-            if (!grid.Vertices.SequenceEqual(repeat.Vertices))
-                throw new InvalidOperationException("Placement grid generation is not deterministic.");
-            var columns = resolution * 2;
-            var top = grid.Vertices.Count - columns;
-            for (var i = 0; i < columns; i++)
-                if (Mathf.Abs(TownscaperGridTopology.ShortestThetaDelta(grid.Vertices[i].x, grid.Vertices[top + i].x)) > 0.00001f ||
-                    Mathf.Abs(grid.Vertices[i].y + 3.1f) > 0.00001f || Mathf.Abs(grid.Vertices[top + i].y - 3.1f) > 0.00001f)
-                    throw new InvalidOperationException("Soft placement grid broke its repeated water boundary.");
-            foreach (var quad in grid.Quads)
-            for (var corner = 0; corner < 4; corner++)
-            {
-                var center = grid.Vertices[quad.GetVertex(corner)];
-                var a = grid.Vertices[quad.GetVertex((corner + 3) % 4)];
-                var b = grid.Vertices[quad.GetVertex((corner + 1) % 4)];
-                var angle = Vector2.Angle(new Vector2(TownscaperGridTopology.ShortestThetaDelta(center.x, a.x), a.y - center.y),
-                    new Vector2(TownscaperGridTopology.ShortestThetaDelta(center.x, b.x), b.y - center.y));
-                minimum = Mathf.Min(minimum, angle);
-                maximum = Mathf.Max(maximum, angle);
-            }
-        }
-        Debug.Log($"Placement grid angle audit passed: 15 seed/resolution combinations, corners {minimum:F3}..{maximum:F3} degrees; convexity, determinism and repeated boundaries verified.");
-    }
-
     public static void RunFinalBuildingAudit()
     {
-        RunPlacementGridAngleAudit();
         RunJointDeformationAudit();
         RunPlacementSurfaceRules();
         RunExhaustiveJointAudit();
