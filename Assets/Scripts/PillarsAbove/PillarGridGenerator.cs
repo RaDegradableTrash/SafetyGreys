@@ -5847,6 +5847,8 @@ namespace PillarsAbove
             ClearActiveCellOutlineCache();
             InvalidateBuildingVisualBatchForAnimation();
             BuildingTiles.BuildingTileV2Placement.RemoveCell(key);
+            var removedDetail = existing.transform.Find("Building Tile Detail");
+            if (removedDetail != null) removedDetail.gameObject.SetActive(false);
             placedCells.Remove(key);
             placedCellSurfaces.Remove(key);
             ScheduleBuildingVisualBatchRebuild();
@@ -5891,16 +5893,10 @@ namespace PillarsAbove
                 StopCoroutine(buildingVisualBatchCoroutine);
                 buildingVisualBatchCoroutine = null;
             }
-            if (Application.isPlaying)
-            {
-                buildingVisualBatchCoroutine = StartCoroutine(RebuildBuildingVisualBatchNextFrame());
-            }
-            else
-            {
-                RebuildBuildingVisualBatch();
-            }
+            // Publish the repaired mesh during this edit. Rendering the authored
+            // pieces for one frame changes normals, seam geometry and shadows.
+            RebuildBuildingVisualBatch();
         }
-
         private void InvalidateBuildingVisualBatchForAnimation()
         {
             if (batchedBuildingRenderers.Count == 0) return;
