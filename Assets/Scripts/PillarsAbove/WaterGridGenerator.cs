@@ -68,15 +68,8 @@ namespace PillarsAbove
             int relaxationIterations,
             float relaxationStrength)
         {
-            return TownscaperGridTopology.Generate(
-                nodesPerRing,
-                levelCount,
-                yMin,
-                yMax,
-                dissolutionProbability,
-                randomSeed,
-                relaxationIterations,
-                relaxationStrength);
+            return TownscaperGridTopology.GenerateSoftQuadGrid(
+                nodesPerRing, levelCount, yMin, yMax, randomSeed);
         }
 
         public void GenerateFrom(PillarGridGenerator pillarGrid, List<Quad> waterQuads)

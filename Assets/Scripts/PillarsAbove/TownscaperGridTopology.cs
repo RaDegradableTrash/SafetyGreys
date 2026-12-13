@@ -34,6 +34,7 @@ namespace PillarsAbove
         public int InitialTriangleCount;
         public int DissolvedRhombusCount;
         public int RemainingTriangleCount;
+        public bool HasConstrainedAngles;
     }
 
     /// <summary>
@@ -42,6 +43,103 @@ namespace PillarsAbove
     /// </summary>
     public static class TownscaperGridTopology
     {
+        public const float MinimumPlacementCornerAngle = 70f;
+        public const float MaximumPlacementCornerAngle = 110f;
+
+        /// <summary>
+        /// A periodic quad lattice with smooth seeded distortion. Four-way interior
+        /// junctions allow every face angle to satisfy the requested bounds; the
+        /// old triangle subdivision creates three/six-way junctions that cannot.
+        /// </summary>
+        public static TownscaperGridData GenerateSoftQuadGrid(
+            int nodesPerRing, int levelCount, float yMin, float yMax, int randomSeed)
+        {
+            var columns = Mathf.Max(8, nodesPerRing * 2);
+            var rows = Mathf.Max(4, (levelCount - 1) * 2);
+            var width = 2f * Mathf.PI;
+            var depth = Mathf.Max(0.1f, yMax - yMin);
+            var cellSize = Mathf.Min(width / columns, depth / rows);
+            var data = new TownscaperGridData { HasConstrainedAngles = true };
+            var basis = new List<Vector2>();
+            var offsets = new List<Vector2>();
+            var random = new System.Random(randomSeed);
+            var phases = new float[8];
+            for (var i = 0; i < phases.Length; i++) phases[i] = (float)random.NextDouble() * width;
+            for (var row = 0; row <= rows; row++)
+            for (var column = 0; column < columns; column++)
+            {
+                var u = width * column / columns;
+                var v = width * row / rows;
+                var point = new Vector2(u, yMin + depth * row / rows);
+                // Periodic in both directions, with matching horizontal boundary
+                // positions and a fixed vertical extent for repeated water tiles.
+                var dx = Mathf.Sin(2f * u + phases[0]) * Mathf.Cos(v + phases[1]) +
+                    0.45f * Mathf.Sin(5f * u + 3f * v + phases[2]) +
+                    0.2f * Mathf.Sin(7f * u - 5f * v + phases[3]);
+                var dy = Mathf.Sin(v) * (Mathf.Cos(3f * u + phases[4]) +
+                    0.45f * Mathf.Sin(2f * u + 3f * v + phases[5]) +
+                    0.2f * Mathf.Cos(6f * u - 4f * v + phases[6]));
+                if (row == 0 || row == rows) dy = 0f;
+                basis.Add(point);
+                offsets.Add(new Vector2(dx, dy) * cellSize);
+                data.Vertices.Add(point);
+            }
+            for (var row = 0; row < rows; row++)
+            for (var column = 0; column < columns; column++)
+            {
+                var next = (column + 1) % columns;
+                data.Quads.Add(new Quad
+                {
+                    Id = data.Quads.Count,
+                    A = row * columns + column, B = row * columns + next,
+                    C = (row + 1) * columns + next, D = (row + 1) * columns + column
+                });
+            }
+
+            // Reduce distortion globally, keeping shared vertices shared. Zero
+            // distortion is a rectangular lattice and always satisfies the bounds.
+            var amplitude = 1f;
+            for (var attempt = 0; attempt < 32; attempt++)
+            {
+                for (var i = 0; i < basis.Count; i++)
+                {
+                    var point = basis[i] + offsets[i] * amplitude;
+                    data.Vertices[i] = new Vector2(WrapTheta(point.x), point.y);
+                }
+                if (HasValidCornerAngles(data, 70.25f, 109.75f))
+                {
+                    RecalculateCentroids(data);
+                    return data;
+                }
+                amplitude *= 0.8f;
+            }
+            throw new InvalidOperationException("Could not generate an angle-constrained placement grid.");
+        }
+
+        public static bool HasValidCornerAngles(TownscaperGridData data, float minimum, float maximum)
+        {
+            foreach (var quad in data.Quads)
+            {
+                var origin = data.Vertices[quad.A];
+                var points = new Vector2[4];
+                for (var corner = 0; corner < 4; corner++)
+                {
+                    var point = data.Vertices[quad.GetVertex(corner)];
+                    points[corner] = new Vector2(ShortestThetaDelta(origin.x, point.x), point.y - origin.y);
+                }
+                for (var corner = 0; corner < 4; corner++)
+                {
+                    var incoming = points[(corner + 3) % 4] - points[corner];
+                    var outgoing = points[(corner + 1) % 4] - points[corner];
+                    var cross = outgoing.x * incoming.y - outgoing.y * incoming.x;
+                    var angle = Vector2.Angle(incoming, outgoing);
+                    if (incoming.sqrMagnitude < 1e-10f || outgoing.sqrMagnitude < 1e-10f ||
+                        cross <= 0f || angle < minimum || angle > maximum) return false;
+                }
+            }
+            return true;
+        }
+
         private const float MinimumDissolvedQuadAngleDegrees = 42f;
         private const float MaximumDissolvedQuadDiagonalRatio = 2.15f;
 
