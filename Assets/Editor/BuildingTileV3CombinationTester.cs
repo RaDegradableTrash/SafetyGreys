@@ -255,6 +255,62 @@ public static class BuildingTileV3CombinationTester
         }
     }
 
+    [MenuItem("Tools/Pillars Above/Test Native Building Seams")]
+    public static void RunNativeBuildingSeams()
+    {
+        var host = new GameObject("Native building seam audit");
+        BuildingTileV2Placement.ClearPlacementState();
+        try
+        {
+            var grid = host.AddComponent<PillarGridGenerator>();
+            grid.Generate();
+            var candidates = grid.Quads.Select((quad, index) => (quad, index))
+                .Where(item => !grid.PillarQuads.Contains(item.quad))
+                .OrderBy(item => (grid.MapWaterVertex(item.quad.Centroid) - Vector3.forward * 12f).sqrMagnitude)
+                .Take(18).Select(item => item.index).ToArray();
+            var band = Enumerable.Range(0, grid.EditorTestVerticalBandCount).First(b =>
+                grid.EditorTestTryBuildUnifiedCellCorners(candidates[0], 0, 0, b, out var c) && c[0].y >= grid.WaterHeight);
+            var placed = new List<GameObject>();
+            for (var layer = 0; layer < 2; layer++)
+            for (var i = 0; i < candidates.Length - layer * 9; i++)
+            {
+                var tile = grid.EditorTestPlaceUnifiedCellByIdentity(candidates[i], 0, 0, band + layer,
+                    Vector3.up, out _, out _);
+                if (tile == null) throw new InvalidOperationException("Native seam test placement failed.");
+                placed.Add(tile);
+                grid.EditorTestRebuildBuildingVisualBatch();
+                var edges = new Dictionary<(Vector3Int, Vector3Int), int>();
+                foreach (var filter in host.GetComponentsInChildren<MeshFilter>())
+                    if (filter.name.StartsWith("Building batch - "))
+                        AccumulateSurfaceEdges(filter.transform, edges, new List<Vector3>());
+                var open = CountOpenVertexJointEdges(edges);
+                if (open != 0) throw new InvalidOperationException($"Native building seams: {open} open edges after {placed.Count} cells, quad {candidates[i]}, layer {layer}.");
+            }
+            var removed = placed[21].GetComponent<GeneratedPlacedCellSurface>().PlacementKey;
+            if (!grid.EditorTestRemoveCellByKey(removed)) throw new InvalidOperationException("Seam regression removal failed.");
+            VerifyBatch();
+            if (grid.EditorTestPlaceUnifiedCellByIdentity(candidates[3], 0, 0, band + 1,
+                Vector3.up, out _, out _) == null) throw new InvalidOperationException("Seam regression refill failed.");
+            VerifyBatch();
+            Debug.Log("Native building seam audit passed: 27 incremental placements, removal and refill across irregular quads and two heights.");
+
+            void VerifyBatch()
+            {
+                grid.EditorTestRebuildBuildingVisualBatch();
+                var edges = new Dictionary<(Vector3Int, Vector3Int), int>();
+                foreach (var filter in host.GetComponentsInChildren<MeshFilter>())
+                    if (filter.name.StartsWith("Building batch - "))
+                        AccumulateSurfaceEdges(filter.transform, edges, new List<Vector3>());
+                if (CountOpenVertexJointEdges(edges) != 0)
+                    throw new InvalidOperationException("Native building seams reopened after removal/refill.");
+            }
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(host);
+            BuildingTileV2Placement.ClearPlacementState();
+        }
+    }
     private static int CountOpenVertexJointEdges(Dictionary<(Vector3Int, Vector3Int), int> edges)
     {
         var boundary = edges.Where(edge => edge.Value == 1).Select(edge => edge.Key).ToArray();
@@ -2790,7 +2846,7 @@ public static class BuildingTileV3CombinationTester
             {
                 var authored = generator.EditorTestAuthoredTileSourceVertexCount();
                 generator.EditorTestRebuildBuildingVisualBatch();
-                if (authored <= 0 || generator.EditorTestBatchedBuildingVertexCount() != authored ||
+                if (authored <= 0 || generator.EditorTestBatchedBuildingVertexCount() < authored ||
                     generator.EditorTestEnabledBatchedBuildingRendererCount() != 1 ||
                     generator.EditorTestEnabledAuthoredTileRendererCount() != 0)
                     throw new InvalidOperationException($"The building batch lost authored geometry or left duplicate renderers {phase}.");

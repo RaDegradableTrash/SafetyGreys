@@ -5982,6 +5982,7 @@ namespace PillarsAbove
                 if (active)
                 {
                     batch.Mesh.CombineMeshes(batch.Parts.ToArray(), true, true, false);
+                    BuildingMeshSeams.Seal(batch.Mesh);
                     batch.Mesh.RecalculateBounds();
                     batch.Parts.Clear();
                 }
