@@ -292,7 +292,57 @@ public static class BuildingTileV3CombinationTester
             if (grid.EditorTestPlaceUnifiedCellByIdentity(candidates[3], 0, 0, band + 1,
                 Vector3.up, out _, out _) == null) throw new InvalidOperationException("Seam regression refill failed.");
             VerifyBatch();
-            Debug.Log("Native building seam audit passed: 27 incremental placements, removal and refill across irregular quads and two heights.");
+            for (var layer = 2; layer < 6; layer++)
+            {
+                grid.EditorTestPlaceUnifiedCellByIdentity(candidates[0], 0, 0, band + layer, Vector3.up, out _, out _);
+                grid.EditorTestPlaceUnifiedCellByIdentity(candidates[8], 0, 0, band + layer, Vector3.up, out _, out _);
+                VerifyBatch();
+            }
+            var bounds = new Bounds();
+            var haveBounds = false;
+            foreach (var renderer in host.GetComponentsInChildren<MeshRenderer>())
+                if (renderer.name.StartsWith("Building batch - "))
+                {
+                    renderer.gameObject.layer = 30;
+                    if (!haveBounds) { bounds=renderer.bounds; haveBounds=true; }
+                    else bounds.Encapsulate(renderer.bounds);
+                }
+            var lightHost = new GameObject("Seam render light", typeof(Light));
+            lightHost.GetComponent<Light>().type = LightType.Directional;
+            lightHost.GetComponent<Light>().intensity = 1.1f;
+            lightHost.transform.rotation = Quaternion.Euler(48f, -30f, 0f);
+            var cameraHost = new GameObject("Seam render camera", typeof(Camera));
+            var rt = new RenderTexture(1200, 1000, 24);
+            var capture = new Texture2D(1200, 1000, TextureFormat.RGB24, false);
+            try
+            {
+                var camera = cameraHost.GetComponent<Camera>();
+                camera.cullingMask = 1 << 30;
+                camera.clearFlags = CameraClearFlags.SolidColor;
+                camera.backgroundColor = new Color(0.14f,0.18f,0.22f);
+                camera.orthographic = true;
+                camera.orthographicSize = bounds.extents.magnitude * 0.8f;
+                camera.targetTexture = rt;
+                for (var angle = 0; angle < 4; angle++)
+                {
+                    camera.transform.position = bounds.center + Quaternion.Euler(0, angle*90f+35f,0)*new Vector3(0,6,-10);
+                    camera.transform.LookAt(bounds.center);
+                    camera.Render();
+                    RenderTexture.active=rt;
+                    capture.ReadPixels(new Rect(0,0,1200,1000),0,0);
+                    capture.Apply();
+                    System.IO.File.WriteAllBytes(System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"SafetyGreys-seams-{angle}.png"),capture.EncodeToPNG());
+                }
+            }
+            finally
+            {
+                RenderTexture.active=null;
+                UnityEngine.Object.DestroyImmediate(cameraHost);
+                UnityEngine.Object.DestroyImmediate(lightHost);
+                UnityEngine.Object.DestroyImmediate(rt);
+                UnityEngine.Object.DestroyImmediate(capture);
+            }
+            Debug.Log("Native building seam audit passed: 35 placements across irregular quads, stepped bases and six-layer towers; removal, refill and four rendered views.");
 
             void VerifyBatch()
             {
@@ -301,6 +351,8 @@ public static class BuildingTileV3CombinationTester
                 foreach (var filter in host.GetComponentsInChildren<MeshFilter>())
                     if (filter.name.StartsWith("Building batch - "))
                         AccumulateSurfaceEdges(filter.transform, edges, new List<Vector3>());
+                if (grid.EditorTestBatchedBuildingVertexCount() != grid.EditorTestAuthoredTileSourceVertexCount())
+                    throw new InvalidOperationException("Seam repair introduced new off-contour vertices.");
                 if (CountOpenVertexJointEdges(edges) != 0)
                     throw new InvalidOperationException("Native building seams reopened after removal/refill.");
             }

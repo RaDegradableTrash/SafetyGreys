@@ -1,14 +1,5 @@
-// Stylized "flat, no outlines" building-tile shader (Built-in Render Pipeline).
-//
-// Design goals (visual references: Chants of Sennaar / Bad North):
-//   * Faceted per-face shading so block edges, steps and corners read clearly
-//     WITHOUT an outline pass. Face normals are rebuilt in the fragment shader
-//     from screen-space derivatives of the world position, so every polygon
-//     facet shades as one flat tone.
-//   * Cel-banded half-Lambert for a flat, stylized light falloff.
-//   * Strong realtime shadows (receives the pillar shadow, and casts its own).
-//   * A subtle fresnel rim to emphasize silhouettes and sharp edges.
-//   * Double-sided safe (tiles render with Cull Off).
+// Stylized building shading with shared contour normals and cel-banded lighting.
+// Planar faces stay flat; rounded authored seams share normals across mesh pieces.
 Shader "PillarsAbove/BuildingTileFlat"
 {
     Properties
@@ -48,12 +39,14 @@ Shader "PillarsAbove/BuildingTileFlat"
             struct appdata
             {
                 float4 vertex : POSITION;
+                float3 normal : NORMAL;
             };
 
             struct v2f
             {
                 float4 pos      : SV_POSITION;
                 float3 worldPos : TEXCOORD0;
+                float3 worldNormal : TEXCOORD3;
                 UNITY_FOG_COORDS(1)
                 SHADOW_COORDS(2)
             };
@@ -72,6 +65,7 @@ Shader "PillarsAbove/BuildingTileFlat"
                 v2f o;
                 o.pos = UnityObjectToClipPos(v.vertex);
                 o.worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
+                o.worldNormal = UnityObjectToWorldNormal(v.normal);
                 UNITY_TRANSFER_FOG(o, o.pos);
                 TRANSFER_SHADOW(o);
                 return o;
@@ -79,8 +73,8 @@ Shader "PillarsAbove/BuildingTileFlat"
 
             fixed4 frag(v2f i) : SV_Target
             {
-                // Flat per-face normal from screen-space derivatives.
-                float3 flatN = normalize(cross(ddy(i.worldPos), ddx(i.worldPos)));
+                // Use contour normals so triangulation does not create artificial sharp creases.
+                float3 flatN = normalize(i.worldNormal);
 
                 float3 viewDir = normalize(_WorldSpaceCameraPos - i.worldPos);
 
@@ -138,6 +132,7 @@ Shader "PillarsAbove/BuildingTileFlat"
             struct appdata
             {
                 float4 vertex : POSITION;
+                float3 normal : NORMAL;
                 float3 normal : NORMAL;
             };
 

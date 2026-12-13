@@ -10,6 +10,7 @@ namespace PillarsAbove.BuildingTiles
         {
             var vertices = new List<Vector3>(mesh.vertices);
             var triangles = new List<int>(mesh.triangles);
+            var originalNormals = mesh.normals;
             var keys = new Vector3Int[vertices.Count];
             var representatives = new Dictionary<Vector3Int, int>();
             for (var i = 0; i < vertices.Count; i++)
@@ -35,6 +36,7 @@ namespace PillarsAbove.BuildingTiles
                     boundaryPoints.Add(edge.Key.Item1);
                     boundaryPoints.Add(edge.Key.Item2);
                 }
+            var pinned = new HashSet<Vector3Int>();
             counts.Clear();
             foreach (var edge in boundary)
             {
@@ -48,6 +50,7 @@ namespace PillarsAbove.BuildingTiles
                     if (t >= 0f && t <= 1f && Vector3.Cross(direction.normalized, delta).sqrMagnitude < 2f)
                         points.Add(point);
                 }
+                if (points.Count > 2) foreach (var point in points) pinned.Add(point);
                 points.Sort((x, y) => Vector3.Dot(x - a, direction).CompareTo(Vector3.Dot(y - a, direction)));
                 for (var i = 1; i < points.Count; i++) Add(points[i-1], points[i]);
             }
@@ -105,6 +108,23 @@ namespace PillarsAbove.BuildingTiles
                 mesh.RecalculateNormals();
                 mesh.RecalculateBounds();
             }
+            // Weld shading across independently authored pieces without moving geometry.
+            var normals = mesh.normals;
+            var groups = new Dictionary<Vector3Int, List<int>>();
+            for (var i=0;i<keys.Length;i++)
+            {
+                if (!groups.TryGetValue(keys[i],out var group)) groups[keys[i]]=group=new List<int>();
+                group.Add(i);
+            }
+            var smooth = new Vector3[normals.Length];
+            for (var i=0;i<normals.Length;i++)
+            {
+                var sum = Vector3.zero;
+                foreach(var other in groups[keys[i]])
+                    if(Vector3.Dot(normals[i],normals[other]) > 0.5f) sum += normals[other];
+                smooth[i] = sum.sqrMagnitude > 1e-12f ? sum.normalized : normals[i];
+            }
+            mesh.normals = smooth;
             return patches;
 
             void Patch(List<Vector3Int> ordered)
@@ -118,14 +138,58 @@ namespace PillarsAbove.BuildingTiles
                         vertices[representatives[ordered[(i + 1) % ordered.Count]]] - center);
                 // Collinear loops are ordinary T junctions and require no extra surface.
                 if (area.sqrMagnitude < 1e-12f) return;
-                var centerIndex = vertices.Count;
-                vertices.Add(center);
-                for (var i = 0; i < ordered.Count; i++)
+                var outward = Vector3.zero;
+                foreach (var point in ordered)
+                    if (originalNormals.Length == vertices.Count) outward += originalNormals[representatives[point]];
+                if (Vector3.Dot(area, outward) < 0f) { ordered.Reverse(); area = -area; }
+                // Triangulate the contour itself. A centroid fan can lie outside a
+                // concave seam and creates the visible spikes at stepped corners.
+                var axis = Mathf.Abs(area.x) > Mathf.Abs(area.y)
+                    ? (Mathf.Abs(area.x) > Mathf.Abs(area.z) ? 0 : 2)
+                    : (Mathf.Abs(area.y) > Mathf.Abs(area.z) ? 1 : 2);
+                var projected = new List<Vector2>();
+                foreach (var point in ordered)
                 {
-                    triangles.Add(representatives[ordered[i]]);
-                    triangles.Add(representatives[ordered[(i + 1) % ordered.Count]]);
-                    triangles.Add(centerIndex);
+                    var v = vertices[representatives[point]];
+                    projected.Add(axis == 0 ? new Vector2(v.y, v.z) : axis == 1 ? new Vector2(v.z, v.x) : new Vector2(v.x, v.y));
                 }
+                var signedArea = 0f;
+                for (var i = 0; i < projected.Count; i++) signedArea += Cross(projected[i], projected[(i+1)%projected.Count]);
+                var sign = signedArea >= 0f ? 1f : -1f;
+                var remaining = new List<int>();
+                for (var i = 0; i < ordered.Count; i++) remaining.Add(i);
+                var patchTriangles = new List<int>();
+                while (remaining.Count > 3)
+                {
+                    var best = -1;
+                    var bestCost = float.PositiveInfinity;
+                    for (var slot = 0; slot < remaining.Count; slot++)
+                    {
+                        var a = remaining[(slot + remaining.Count - 1) % remaining.Count];
+                        var b = remaining[slot];
+                        var c = remaining[(slot + 1) % remaining.Count];
+                        if (sign * Cross(projected[b]-projected[a], projected[c]-projected[a]) <= 1e-10f) continue;
+                        var blocked = false;
+                        foreach (var index in remaining)
+                        {
+                            if (index == a || index == b || index == c) continue;
+                            var point = projected[index];
+                            if (sign * Cross(projected[b]-projected[a],point-projected[a]) >= -1e-10f &&
+                                sign * Cross(projected[c]-projected[b],point-projected[b]) >= -1e-10f &&
+                                sign * Cross(projected[a]-projected[c],point-projected[c]) >= -1e-10f) { blocked=true; break; }
+                        }
+                        if (blocked) continue;
+                        var cost = (vertices[representatives[ordered[a]]]-vertices[representatives[ordered[c]]]).sqrMagnitude;
+                        if (cost < bestCost) { bestCost=cost; best=slot; }
+                    }
+                    if (best < 0) return; // Reject folded contours instead of making crossing triangles.
+                    patchTriangles.Add(representatives[ordered[remaining[(best+remaining.Count-1)%remaining.Count]]]);
+                    patchTriangles.Add(representatives[ordered[remaining[best]]]);
+                    patchTriangles.Add(representatives[ordered[remaining[(best+1)%remaining.Count]]]);
+                    remaining.RemoveAt(best);
+                }
+                foreach (var index in remaining) patchTriangles.Add(representatives[ordered[index]]);
+                triangles.AddRange(patchTriangles);
                 patches++;
             }
 
@@ -144,6 +208,7 @@ namespace PillarsAbove.BuildingTiles
                 list.Add(b);
             }
         }
+        private static float Cross(Vector2 a, Vector2 b) => a.x*b.y-a.y*b.x;
         private static int Compare(Vector3Int a, Vector3Int b) =>
             a.x != b.x ? a.x.CompareTo(b.x) : a.y != b.y ? a.y.CompareTo(b.y) : a.z.CompareTo(b.z);
     }
