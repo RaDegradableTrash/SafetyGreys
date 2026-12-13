@@ -47,6 +47,7 @@ namespace PillarsAbove
         [SerializeField] private Vector2 verticalRange = new Vector2(-8f, 18f);
 
         private bool gestureActive;
+        private Vector3 lastMousePosition;
 #if UNITY_EDITOR_OSX || UNITY_STANDALONE_OSX
         private CGPoint savedCursorPosition;
         private bool hasSavedCursorPosition;
@@ -69,15 +70,18 @@ namespace PillarsAbove
 
         private void HandleInput()
         {
-            var panGesture = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+            var position = Input.mousePosition;
+            var deltaPixels = gestureActive ? (position - lastMousePosition) * 0.02f : Vector3.zero;
+            lastMousePosition = position;
+            var panGesture = Input.GetMouseButton(2) && (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift));
             var rotateGesture = Input.GetMouseButton(2) && !panGesture;
             var active = rotateGesture || panGesture;
             SetGestureCursor(active);
             if (rotateGesture)
             {
-                orbitYaw += Input.GetAxis("Mouse X") * orbitSpeed;
+                orbitYaw += deltaPixels.x * orbitSpeed;
                 orbitPitch = Mathf.Clamp(
-                    orbitPitch - Input.GetAxis("Mouse Y") * pitchSpeed,
+                    orbitPitch - deltaPixels.y * pitchSpeed,
                     pitchRange.x,
                     pitchRange.y);
             }
@@ -87,12 +91,12 @@ namespace PillarsAbove
                 var right = rotation * Vector3.right;
                 var forward = rotation * Vector3.forward;
                 var scale = Mathf.Max(0.1f, orbitDistance) * panSpeed;
-                var delta = (-right * Input.GetAxis("Mouse X") - forward * Input.GetAxis("Mouse Y")) * scale;
+                var delta = (-right * deltaPixels.x - forward * deltaPixels.y) * scale;
                 targetHorizontal += new Vector2(delta.x, delta.z);
             }
             if (active)
             {
-                RestoreCursorPosition(false);
+                // Pointer displacement drives dragging without cursor warping.
             }
 
             orbitDistance = Mathf.Clamp(
@@ -175,6 +179,11 @@ namespace PillarsAbove
                 hasSavedCursorPosition = false;
             }
 #endif
+        }
+
+        private void OnApplicationFocus(bool focused)
+        {
+            if (!focused) SetGestureCursor(false);
         }
 
         private void OnDisable()

@@ -1,0 +1,119 @@
+using System;
+using System.Linq;
+using PillarsAbove;
+using UnityEditor;
+using UnityEngine;
+
+public static class IslandGenerationTester
+{
+    [MenuItem("Tools/Pillars Above/Test Island Generation")]
+    public static void Run()
+    {
+        var host = new GameObject("Island Generation Test");
+        try
+        {
+            var grid = host.AddComponent<PillarGridGenerator>();
+            var draft = new IslandGenerationSettings { Terraces = true, Relief = 11f, Slope = 1.2f, Roughness = 0.5f };
+            var generationCount = 0;
+            grid.IslandGenerated += () => generationCount++;
+            grid.RegenerateIsland(18731, draft);
+
+            var baseline = SurfaceCenters();
+            if (baseline.Length < 100 || baseline.Max(point => point.y) - baseline.Min(point => point.y) < 3f)
+                throw new InvalidOperationException("The island needs a substantial stepped elevation range.");
+            if (baseline.Any(point => point.y <= grid.WaterHeight))
+                throw new InvalidOperationException("An island column was generated below sea level.");
+            CheckPicking(baseline);
+            CheckVisibleSurface();
+
+            draft.Relief = 7f;
+            if (generationCount != 1 || !baseline.SequenceEqual(SurfaceCenters()))
+                throw new InvalidOperationException("Changing the draft changed the existing island.");
+            draft.Relief = 11f;
+            grid.RegenerateIsland(18731, draft);
+            if (!baseline.SequenceEqual(SurfaceCenters()) || generationCount != 2)
+                throw new InvalidOperationException("Reapplying the same settings must generate the same island.");
+            grid.RegenerateIsland(18749, draft);
+            var changed = SurfaceCenters();
+            if (generationCount != 3 || changed.SequenceEqual(baseline))
+                throw new InvalidOperationException("Applying a different seed must generate a different island.");
+            CheckPicking(changed);
+            var target = changed.OrderByDescending(point => point.y).First();
+            var ray = new Ray(target + Vector3.up * 20f, Vector3.down);
+            if (grid.EditorTestPlaceFromWorldRay(ray, out var key, out _) == null ||
+                !grid.EditorTestRaycastPlacedCells(ray, out var picked, out _) || picked != key)
+                throw new InvalidOperationException("A terrace must accept and pick a placed block.");
+            grid.RegenerateIsland(18749, draft);
+            if (grid.EditorTestRaycastPlacedCells(ray, out _, out _) || !SurfaceCenters().SequenceEqual(changed))
+                throw new InvalidOperationException("Regeneration must clear old placements and preserve the chosen seed.");
+            Debug.Log($"Island generation passed. {baseline.Length} terraces, deterministic regeneration, picking and placement verified.");
+
+            Vector3[] SurfaceCenters() => Enumerable.Range(0, grid.PillarQuads.Count)
+                .Select(grid.GetIslandSurfaceCenter).ToArray();
+
+            void CheckVisibleSurface()
+            {
+                var renderRoot = host.GetComponentsInChildren<Transform>()
+                    .Single(item => item.name == "Covered-Tile Pillar BuildingTiles");
+                var reference = host.GetComponentsInChildren<MeshCollider>()
+                    .Single(item => item.name == "Covered-Tile Pillar");
+                var mesh = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+                var surface = new GameObject("Island visible mesh audit", typeof(MeshCollider));
+                try
+                {
+                    mesh.CombineMeshes(renderRoot.GetComponentsInChildren<MeshFilter>()
+                        .Where(filter => filter.sharedMesh != null && filter.sharedMesh.vertexCount > 0)
+                        .Select(filter => new CombineInstance
+                        {
+                            mesh = filter.sharedMesh,
+                            transform = filter.transform.localToWorldMatrix
+                        }).ToArray());
+                    var visual = surface.GetComponent<MeshCollider>();
+                    visual.sharedMesh = mesh;
+                    var sampled = 0;
+                    var missed = 0;
+                    for (var direction = 0; direction < 12; direction++)
+                    {
+                        var angle = direction * 30f;
+                        var rotation = Quaternion.Euler(0f, angle, 0f);
+                        for (var row = 0; row < 12; row++)
+                        for (var column = 0; column < 21; column++)
+                        {
+                            var origin = rotation * new Vector3((column - 10) * 0.8f, 12f + row * 0.3f, -22f);
+                            var ray = new Ray(origin, rotation * new Vector3(0f, -0.45f, 1f).normalized);
+                            if (!reference.Raycast(ray, out var hit, 46f) || hit.point.y < grid.WaterHeight + 0.3f) continue;
+                            sampled++;
+                            if (!visual.Raycast(ray, out _, 46f)) missed++;
+                        }
+                    }
+                    Debug.Log($"Terrace visible mesh coverage: {sampled - missed}/{sampled} rays.");
+                    if (sampled < 100 || missed > sampled * 0.03f)
+                        throw new InvalidOperationException("Too many terrace rays hit the cell collider but pass through the visible mesh.");
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(surface);
+                    UnityEngine.Object.DestroyImmediate(mesh);
+                }
+            }
+
+            void CheckPicking(Vector3[] centers)
+            {
+                Physics.SyncTransforms();
+                var collider = host.GetComponentsInChildren<MeshCollider>()
+                    .Single(item => item.name == "Covered-Tile Pillar");
+                foreach (var point in centers)
+                {
+                    var drop = new Ray(point + Vector3.up * 25f, Vector3.down);
+                    if (!collider.Raycast(drop, out var hit, 50f) || Mathf.Abs(hit.point.y - point.y) > 0.01f)
+                        throw new InvalidOperationException($"Terrace collision did not agree with height at {point}.");
+                }
+            }
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(host);
+            PillarsAbove.BuildingTiles.BuildingTileV2Placement.ClearPlacementState();
+        }
+    }
+}

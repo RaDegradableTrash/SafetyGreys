@@ -16,7 +16,7 @@ Open `Assets/Scenes/SampleScene.unity` and press Play.
 
 - Left click the water or a block face to place one block.
 - Right click a building or stone block to remove it.
-- Hold the middle mouse button and move the mouse to orbit. Hold Shift and move the mouse to pan.
+- Hold the middle mouse button and move the mouse to orbit. Hold Shift and the middle mouse button to pan.
 - Use the mouse wheel to zoom and Q / E to move vertically.
 - Hold Backspace to show the grid.
 
@@ -28,3 +28,7 @@ Open `Assets/Scenes/SampleScene.unity` and press Play.
 - Save and load grid state.
 - Add stronger visual distinction between carved interiors, terraces, and attached buildings.
 - Add stair paths and bridge constraints on top of the current supports and entrances.
+
+## Terrain
+
+Island terrain uses seeded layered Perlin noise, domain distortion, and coastal falloff. Heights align to building bands for placement and carving. Adjust relief, slope, roughness, and random seed in the Inspector, then regenerate the grid. Disable Terraces to use the original cylinder.

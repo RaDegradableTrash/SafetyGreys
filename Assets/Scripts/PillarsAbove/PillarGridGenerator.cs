@@ -7,7 +7,7 @@ using UnityEngine.SceneManagement;
 
 namespace PillarsAbove
 {
-    public sealed class PillarGridGenerator : MonoBehaviour
+    public sealed partial class PillarGridGenerator : MonoBehaviour
     {
         [Header("Global Townscaper lattice")]
         [SerializeField, Min(4)] private int nodesPerRing = 18;
@@ -297,6 +297,7 @@ namespace PillarsAbove
             PartitionAfterRelaxation();
             ExtractSharedBoundaryEdges();
             FitPillarVerticalBandsToSurfaceCells();
+            IndexIslandColumns();
             IndexGridEdges();
             IndexPlacementFootprints();
             ValidateTopologyAndSeam();
@@ -1859,21 +1860,25 @@ namespace PillarsAbove
 
         private bool IsSolidPillarCell(int quadIndex, int band)
         {
-            return quadIndex >= 0 && band >= 0 && band < pillarVerticalBands &&
+            return quadIndex >= 0 && band >= 0 && band < PillarColumnTop(quadIndex) &&
                 !removedPillarBuildingTileCells.Contains(new Vector2Int(quadIndex, band));
         }
 
         private void IndexInitialPillarColliderFaces()
         {
             pillarColliderFaces.Clear();
-            var topBand = pillarVerticalBands - 1;
             for (var quad = 0; quad < PillarQuads.Count; quad++)
-            for (var band = 0; band < pillarVerticalBands; band++)
             {
-                if (band == topBand) AddPillarColliderFace(quad, band, 1);
-                for (var edge = 0; edge < 4; edge++)
+                var top = PillarColumnTop(quad);
+                for (var band = 0; band < top; band++)
                 {
-                    if (pillarNeighbors[quad, edge] < 0) AddPillarColliderFace(quad, band, edge + 2);
+                    if (band == top - 1) AddPillarColliderFace(quad, band, 1);
+                    for (var edge = 0; edge < 4; edge++)
+                    {
+                        var neighbor = pillarNeighbors[quad, edge];
+                        if (neighbor < 0 || band >= PillarColumnTop(neighbor))
+                            AddPillarColliderFace(quad, band, edge + 2);
+                    }
                 }
             }
         }
@@ -2042,7 +2047,10 @@ namespace PillarsAbove
                     {
                         corners[index] = worldToLocal.MultiplyPoint3x4(corners[index]);
                     }
-                    pillarSurfaceBuilder.AppendCell(corners, exposed, carved);
+                    // Terrace edges join at different band heights. Keep the authored face
+                    // at the cell boundary wherever bevels would leave the substrate open.
+                    var exactFaces = pillarColumnTops != null ? exposed : carved;
+                    pillarSurfaceBuilder.AppendCell(corners, exposed, exactFaces);
                     surfaceCellCount++;
                 }
             }
@@ -2078,7 +2086,7 @@ namespace PillarsAbove
             for (var quadIndex = 0; quadIndex < PillarQuads.Count; quadIndex++)
             {
                 var quad = PillarQuads[quadIndex];
-                for (var band = 0; band < pillarVerticalBands; band++)
+                for (var band = 0; band < PillarColumnTop(quadIndex); band++)
                 {
                     var key = BuildPillarSolidCellKey(quadIndex, band);
                     var corners = BuildPillarSolidCellCorners(quad, band);
@@ -2160,6 +2168,7 @@ namespace PillarsAbove
 
         private Mesh BuildExtrudedPillarGridLines(float lineWidth, string meshName, bool onlyAboveWater = false)
         {
+            if (pillarColumnTops != null) return BuildTerraceGridLines(lineWidth, meshName, onlyAboveWater);
             var starts = new List<Vector3>();
             var ends = new List<Vector3>();
             var normals = new List<Vector3>();
