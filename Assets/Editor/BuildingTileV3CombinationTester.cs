@@ -278,6 +278,23 @@ public static class BuildingTileV3CombinationTester
         }
     }
 
+    public static void RunFinalBuildingAudit()
+    {
+        RunPlacementSurfaceRules();
+        RunExhaustiveJointAudit();
+        RunPlacementOrderAudit();
+        RunPillarGridPlacementStressTest();
+        RunNativeIntersectionAudit();
+        RunNativeCoverageAudit();
+        BuildingInteractionLightingAudit.Run();
+    }
+    private static bool coverageRender;
+    public static void RunNativeCoverageAudit()
+    {
+        coverageRender=true;
+        try { RunNativeBuildingSeams(); }
+        finally { coverageRender=false; }
+    }
     private static bool auditIntersections;
     public static void RunNativeIntersectionAudit()
     {
@@ -379,6 +396,7 @@ public static class BuildingTileV3CombinationTester
                 if (renderer.name.StartsWith("Building batch - "))
                 {
                     renderer.gameObject.layer = 30;
+                    if(coverageRender) renderer.sharedMaterial = new Material(Shader.Find("Hidden/NativeMeshCoverage"));
                     if (!haveBounds) { bounds=renderer.bounds; haveBounds=true; }
                     else bounds.Encapsulate(renderer.bounds);
                 }
@@ -406,6 +424,17 @@ public static class BuildingTileV3CombinationTester
                     RenderTexture.active=rt;
                     capture.ReadPixels(new Rect(0,0,1200,1000),0,0);
                     capture.Apply();
+                    if(coverageRender)
+                    {
+                        var pixels=capture.GetPixels32();var holes=0;
+                        for(var y=1;y<999;y++)for(var x=1;x<1199;x++)
+                        {
+                            var i=y*1200+x;
+                            if(pixels[i].r<100 && pixels[i-1].r>250 && pixels[i+1].r>250 && pixels[i-1200].r>250 && pixels[i+1200].r>250)holes++;
+                        }
+                        if(holes>0)throw new InvalidOperationException($"Coverage render contains {holes} enclosed background pixels.");
+                        Debug.Log($"Coverage view {angle}: no enclosed background pixels.");
+                    }
                     System.IO.File.WriteAllBytes(System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"SafetyGreys-seams-{angle}.png"),capture.EncodeToPNG());
                 }
             }

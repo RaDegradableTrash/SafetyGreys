@@ -13,12 +13,26 @@ namespace PillarsAbove.BuildingTiles
             var originalNormals = mesh.normals;
             var keys = new Vector3Int[vertices.Count];
             var representatives = new Dictionary<Vector3Int, int>();
-            for (var i = 0; i < vertices.Count; i++)
+            var order = new List<int>();
+            for(var i=0;i<vertices.Count;i++)order.Add(i);
+            order.Sort((a,b) => Compare(Vector3Int.RoundToInt(vertices[a]*10000f),Vector3Int.RoundToInt(vertices[b]*10000f)));
+            foreach (var i in order)
             {
-                keys[i] = Vector3Int.RoundToInt(vertices[i] * 10000f);
+                var bucket = Vector3Int.RoundToInt(vertices[i] * 10000f);
+                keys[i] = bucket;
+                var matched = false;
+                for(var x=-1;x<=1 && !matched;x++)
+                for(var y=-1;y<=1 && !matched;y++)
+                for(var z=-1;z<=1;z++)
+                {
+                    var neighbor=bucket+new Vector3Int(x,y,z);
+                    if(representatives.TryGetValue(neighbor,out var candidate) && (vertices[candidate]-vertices[i]).sqrMagnitude<=1e-8f)
+                    { keys[i]=neighbor;matched=true;break; }
+                }
                 representatives.TryAdd(keys[i], i);
                 vertices[i] = vertices[representatives[keys[i]]];
             }
+            for(var i=0;i<vertices.Count;i++) vertices[i]=(Vector3)keys[i]*0.0001f;
             var counts = new Dictionary<(Vector3Int, Vector3Int), int>();
             for (var i = 0; i < triangles.Count; i += 3)
             {
@@ -37,7 +51,7 @@ namespace PillarsAbove.BuildingTiles
                     boundaryPoints.Add(edge.Key.Item1);
                     boundaryPoints.Add(edge.Key.Item2);
                 }
-            var pinned = new HashSet<Vector3Int>();
+            var subdivisions = new Dictionary<(Vector3Int,Vector3Int), List<Vector3Int>>();
             counts.Clear();
             foreach (var edge in boundary)
             {
@@ -51,8 +65,12 @@ namespace PillarsAbove.BuildingTiles
                     if (t >= 0f && t <= 1f && Vector3.Cross(direction.normalized, delta).sqrMagnitude < 2f)
                         points.Add(point);
                 }
-                if (points.Count > 2) foreach (var point in points) pinned.Add(point);
+
                 points.Sort((x, y) => Vector3.Dot(x - a, direction).CompareTo(Vector3.Dot(y - a, direction)));
+                if(points.Count>2)
+                {
+                    subdivisions[(a,b)]=points;
+                }
                 for (var i = 1; i < points.Count; i++) Add(points[i-1], points[i]);
             }
             var graph = new Dictionary<Vector3Int, List<Vector3Int>>();
@@ -102,15 +120,46 @@ namespace PillarsAbove.BuildingTiles
                     path.Add(point);
                 }
             }
-            mesh.SetVertices(vertices); // Weld the rendered positions as well as the topology keys.
-            if (patches > 0)
+            var faces = new Dictionary<(int,int,int),(int A,int B,int C,int Balance)>();
+            var queue = new Queue<(int A,int B,int C)>();
+            for(var t=0;t<triangles.Count;t+=3)queue.Enqueue((triangles[t],triangles[t+1],triangles[t+2]));
+            while(queue.Count>0)
             {
-                mesh.SetVertices(vertices);
+                var tri=queue.Dequeue();var ids=new[]{tri.A,tri.B,tri.C};var split=false;
+                if(Vector3.Cross(vertices[tri.B]-vertices[tri.A],vertices[tri.C]-vertices[tri.A]).sqrMagnitude<1e-16f)continue;
+                for(var edge=0;edge<3;edge++)
+                {
+                    var a=keys[ids[edge]];var b=keys[ids[(edge+1)%3]];var pair=Compare(a,b)<0?(a,b):(b,a);
+                    if(!subdivisions.TryGetValue(pair,out var points))continue;
+                    var forward=a==points[0];var opposite=ids[(edge+2)%3];
+                    for(var i=1;i<points.Count;i++)
+                        queue.Enqueue((representatives[points[forward?i-1:points.Count-i]],representatives[points[forward?i:points.Count-i-1]],opposite));
+                    split=true;break;
+                }
+                if(split)continue;
+                var aId=representatives[keys[tri.A]];var bId=representatives[keys[tri.B]];var cId=representatives[keys[tri.C]];
+                if(aId==bId||aId==cId||bId==cId)continue;
+                var parity=((aId>bId?1:0)+(aId>cId?1:0)+(bId>cId?1:0))%2==0?1:-1;
+                var sorted=new[]{aId,bId,cId};System.Array.Sort(sorted);var face=(sorted[0],sorted[1],sorted[2]);
+                if(faces.TryGetValue(face,out var previous)) faces[face]=(previous.A,previous.B,previous.C,previous.Balance+parity);
+                else faces[face]=(aId,bId,cId,parity);
+            }
+            triangles.Clear();
+            foreach(var face in faces)
+            {
+                if(face.Value.Balance==0)continue;
+                var a=face.Key.Item1;var b=face.Key.Item2;var c=face.Key.Item3;
+                triangles.Add(a);triangles.Add(face.Value.Balance>0?b:c);triangles.Add(face.Value.Balance>0?c:b);
+            }
+            for(var i=0;i<vertices.Count;i++)vertices[i]=vertices[representatives[keys[i]]];
+            mesh.SetVertices(vertices);
+            if (patches > 0 || subdivisions.Count > 0)
+            {
                 mesh.SetTriangles(triangles, 0);
                 mesh.RecalculateNormals();
                 mesh.RecalculateBounds();
             }
-            // Weld shading across independently authored pieces without moving geometry.
+            // Reconcile normals after geometric welding and seam triangulation.
             var normals = mesh.normals;
             var groups = new Dictionary<Vector3Int, List<int>>();
             for (var i=0;i<keys.Length;i++)
