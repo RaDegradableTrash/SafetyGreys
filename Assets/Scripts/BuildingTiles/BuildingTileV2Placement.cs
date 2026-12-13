@@ -51,6 +51,7 @@ namespace PillarsAbove.BuildingTiles
             public Transform Container;
             public Material Material;
             public TileCellContext SolidContext;
+            public bool AnimatePlacement;
             public FootprintSector[][] Footprint;
             public List<GameObject> SharedVisuals;
             public bool HasVisualSignature;
@@ -409,14 +410,17 @@ namespace PillarsAbove.BuildingTiles
                 WorldCorners = (Vector3[])worldCellCorners.Clone(),
                 Container = container.transform,
                 Material = material,
-                SolidContext = solidContext,
+                // Placed buildings form their own topology; terrain is not a building neighbor.
+                // Keep the optional context argument for existing callers, but never merge it.
+                SolidContext = null,
+                AnimatePlacement = solidContext == null,
                 Footprint = footprint?.Length == 4 ? footprint : null
             };
 
             var gainedNeighbors = RegisterCellFaces(cellKey, worldCellCorners);
             var joints = new Dictionary<Vector3Int, VertexJoint>();
             SpawnOctantsForCell(cellKey, joints);
-            if (solidContext == null)
+            if (cells[cellKey].AnimatePlacement)
             {
                 container.AddComponent<ElasticPlacedCellAnimator>().PlayPlace();
             }
@@ -427,7 +431,7 @@ namespace PillarsAbove.BuildingTiles
                 if (cells.TryGetValue(neighborKey, out var neighbor))
                 {
                     SpawnOctantsForCell(neighborKey, joints);
-                    if (neighbor.SolidContext == null)
+                    if (neighbor.AnimatePlacement)
                     {
                         PlayNeighborPulse(neighbor.Container);
                     }
@@ -783,7 +787,7 @@ namespace PillarsAbove.BuildingTiles
                 if (cells.TryGetValue(neighborKey, out var neighbor))
                 {
                     SpawnOctantsForCell(neighborKey, joints);
-                    if (neighbor.SolidContext == null)
+                    if (neighbor.AnimatePlacement)
                     {
                         PlayNeighborPulse(neighbor.Container);
                     }

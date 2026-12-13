@@ -5754,7 +5754,7 @@ namespace PillarsAbove
                 cellKey,
                 primarySurfaceNormal,
                 useSurfacePlanes,
-                pillarBuildingTileContext,
+                pillarBuildingTileContext, // Retains animation policy; excluded from building topology.
                 footprint);
             return tile != null;
         }

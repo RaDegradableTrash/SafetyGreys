@@ -558,10 +558,10 @@ public static class BuildingTileV3CombinationTester
                 var corners = CellCorners(direction);
                 var building = BuildingTileV2Placement.SpawnDeformedTile(
                     root.transform, corners, null, "Building", "building", solidContext: context);
-                var expected = ExposedFaces(direction, new HashSet<Vector3Int> { Vector3Int.zero, direction });
+                var expected = ExposedFaces(direction, new HashSet<Vector3Int> { direction });
                 ValidatePlacementSurfaceRoles("attached to stone", direction, building.transform, expected);
                 var front = Faces6[Array.IndexOf(FaceOffsets, direction)];
-                ValidateRoundedShell(building.transform, direction, OppositeFace(front));
+                ValidateRoundedShell(building.transform, direction, TileFace.None);
 
                 if (original != BuildingTileV2Placement.BuildContextualCellSignature(stone, "stone", context))
                 {
