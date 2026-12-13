@@ -278,8 +278,34 @@ public static class BuildingTileV3CombinationTester
         }
     }
 
+    public static void RunJointDeformationAudit()
+    {
+        var lattice=new Vector3[27];
+        for(var z=-1;z<=1;z++)for(var y=-1;y<=1;y++)for(var x=-1;x<=1;x++)
+            lattice[x+3*y+9*z+13]=new Vector3(x+0.18f*x*x+0.05f*y*y,y,z);
+        Vector3 Sample(Vector3 p)=>BuildingTileV2Placement.EditorTestJointDeformation(lattice,p);
+        const float epsilon=0.001f;
+        var center=new Vector3(0,0.2f,0.3f);
+        var left=(Sample(center)-Sample(center-Vector3.right*epsilon))/epsilon;
+        var right=(Sample(center+Vector3.right*epsilon)-Sample(center))/epsilon;
+        var jump=(left-right).magnitude;
+        if(jump>0.003f)throw new InvalidOperationException($"Joint deformation retains a tangent discontinuity of {jump}.");
+        var collar=new Vector3(0.85f,0.85f,0.3f);
+        var collarLeft=(Sample(collar)-Sample(collar-Vector3.right*epsilon))/epsilon;
+        var collarRight=(Sample(collar+Vector3.right*epsilon)-Sample(collar))/epsilon;
+        if((collarLeft-collarRight).magnitude>0.01f)
+            throw new InvalidOperationException("Joint outer collar introduced a diagonal tangent crease.");
+        for(var z=-1;z<=1;z++)for(var y=-1;y<=1;y++)for(var x=-1;x<=1;x++)
+            if((Sample(new Vector3(x,y,z))-lattice[x+3*y+9*z+13]).sqrMagnitude>1e-10f)
+                throw new InvalidOperationException("Joint deformation moved an authored control point.");
+        var boundary=Sample(new Vector3(1f,0.27f,0.31f));
+        if((boundary-new Vector3(1.1935f,0.27f,0.31f)).sqrMagnitude>1e-10f)
+            throw new InvalidOperationException("Joint deformation changed the neighboring tile boundary.");
+        Debug.Log($"Joint deformation audit passed: tangent jump {jump:F6}, control points and outer boundary preserved.");
+    }
     public static void RunFinalBuildingAudit()
     {
+        RunJointDeformationAudit();
         RunPlacementSurfaceRules();
         RunExhaustiveJointAudit();
         RunPlacementOrderAudit();
@@ -435,7 +461,7 @@ public static class BuildingTileV3CombinationTester
                         if(holes>0)throw new InvalidOperationException($"Coverage render contains {holes} enclosed background pixels.");
                         Debug.Log($"Coverage view {angle}: no enclosed background pixels.");
                     }
-                    System.IO.File.WriteAllBytes(System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"SafetyGreys-seams-{angle}.png"),capture.EncodeToPNG());
+                    System.IO.File.WriteAllBytes(System.IO.Path.Combine(System.IO.Path.GetTempPath(), (coverageRender ? "SafetyGreys-coverage-" : "SafetyGreys-seams-") + angle + ".png"),capture.EncodeToPNG());
                 }
             }
             finally

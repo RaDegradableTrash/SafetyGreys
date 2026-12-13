@@ -417,6 +417,20 @@ namespace PillarsAbove.BuildingTiles
                 Vector3.LerpUnclamped(points[index + 9], points[index + 10], t.x),
                 Vector3.LerpUnclamped(points[index + 12], points[index + 13], t.x), t.y);
             var position = Vector3.LerpUnclamped(a, b, t.z);
+            // Share one quadratic deformation through the joint interior rather
+            // than changing its derivative abruptly at each octant plane. Keep
+            // the outer collar exactly trilinear so neighboring tiles still fit.
+            var blend = JointInteriorWeight(point.x) * JointInteriorWeight(point.y) * JointInteriorWeight(point.z);
+            if (blend > 0f)
+            {
+                var curved = Vector3.zero;
+                for (var sampleZ = -1; sampleZ <= 1; sampleZ++)
+                for (var sampleY = -1; sampleY <= 1; sampleY++)
+                for (var sampleX = -1; sampleX <= 1; sampleX++)
+                    curved += points[JointPointIndex(new Vector3Int(sampleX,sampleY,sampleZ))] *
+                        QuadraticWeight(point.x,sampleX) * QuadraticWeight(point.y,sampleY) * QuadraticWeight(point.z,sampleZ);
+                position = Vector3.LerpUnclamped(position, curved, blend);
+            }
             var direction = new Vector3Int(1 + 2 * start.x, 1 + 2 * start.y, 1 + 2 * start.z);
             if ((joint.ExtrapolatedCorners & (1 << JointBit(direction))) == 0) return position;
 
@@ -443,6 +457,16 @@ namespace PillarsAbove.BuildingTiles
             var outer = (fromX * weightX + fromY * weightY + fromZ * weightZ) / weight;
             return position + (outer - points[JointPointIndex(direction)]) * (x * y * z);
         }
+
+#if UNITY_EDITOR
+        public static Vector3 EditorTestJointDeformation(Vector3[] lattice, Vector3 point) =>
+            WarpJointPoint(new VertexJoint { Points = lattice }, point);
+#endif
+        private static float JointInteriorWeight(float coordinate) =>
+            1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.75f, 1f, Mathf.Abs(coordinate)));
+
+        private static float QuadraticWeight(float value, int sample) =>
+            sample == 0 ? 1f-value*value : 0.5f*value*(value+sample);
 
         private static void SpawnVertexJoint(CellRecord record, int octant, VertexJoint joint)
         {
