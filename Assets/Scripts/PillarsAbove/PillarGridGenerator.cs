@@ -1816,6 +1816,7 @@ namespace PillarsAbove
             }
             pillarMaterial.SetFloat("_IslandPalette", island.Terraces ? 1f : 0f);
             pillarMaterial.SetFloat("_IslandWaterHeight", transform.TransformPoint(Vector3.up * waterHeight).y);
+            pillarMaterial.SetFloat("_IslandRelief", island.Normalized().Relief * transform.TransformVector(Vector3.up).magnitude);
             pillarBuildingTilesObject = new GameObject("Covered-Tile Pillar BuildingTiles");
             pillarBuildingTilesObject.transform.SetParent(generatedRoot, false);
             BuildPillarSurfaceChunks();
@@ -7804,9 +7805,9 @@ namespace PillarsAbove
             material.SetFloat("_WetFadeDistance", 1.8f);
             material.SetFloat("_WaterEdgeSink", WaterGridGenerator.PillarWaterEdgeSink);
             material.SetFloat("_IslandPalette", island.Terraces ? 1f : 0f);
-            material.SetColor("_SandColor", new Color(0.87f, 0.73f, 0.48f));
-            material.SetColor("_GrassColor", new Color(0.39f, 0.59f, 0.32f));
-            material.SetColor("_CliffColor", new Color(0.63f, 0.43f, 0.31f));
+            material.SetColor("_SandColor", new Color(0.88f, 0.78f, 0.55f));
+            material.SetColor("_GrassColor", new Color(0.55f, 0.65f, 0.39f));
+            material.SetColor("_CliffColor", new Color(0.72f, 0.57f, 0.40f));
             if (island.Terraces)
             {
                 material.SetColor("_StoneSpecular", new Color(0.025f, 0.025f, 0.025f));
@@ -8040,9 +8041,34 @@ namespace PillarsAbove
             return new Vector2(c * offset.x - s * offset.y, s * offset.x + c * offset.y);
         }
 
+        // Center and radii in the shared lattice's island-local coordinates.
+        private static readonly Vector4[] ArchipelagoIslands =
+        {
+            new Vector4(1.18f, 0.48f, 0.36f, 0.28f),
+            new Vector4(-0.95f, 0.95f, 0.33f, 0.30f),
+            new Vector4(0.15f, -1.20f, 0.42f, 0.30f),
+            new Vector4(-1.12f, -0.45f, 0.24f, 0.20f)
+        };
+
+        private static float SatelliteCoastDistance(Vector2 p, Vector4 island, float phase)
+        {
+            var local = new Vector2((p.x - island.x) / island.z, (p.y - island.y) / island.w);
+            var radius = 1f + 0.08f * Mathf.Sin(3f * Mathf.Atan2(local.y, local.x) + phase);
+            return (local.magnitude - radius) * Mathf.Min(island.z, island.w);
+        }
+
         private static float IslandCoastDistance(Vector2 offset, int seed)
         {
             var p = IslandLocalPoint(offset, seed);
+            var distance = MainIslandCoastDistance(p / 0.58f, seed) * 0.58f;
+            for (var i = 0; i < ArchipelagoIslands.Length; i++)
+                distance = Mathf.Min(distance, SatelliteCoastDistance(p, ArchipelagoIslands[i],
+                    StableSignedNoise(seed, 401 + i) * Mathf.PI));
+            return distance;
+        }
+
+        private static float MainIslandCoastDistance(Vector2 p, int seed)
+        {
             var theta = Mathf.Atan2(p.y, p.x);
             var phase = StableSignedNoise(seed, 311) * Mathf.PI;
             var radius = 0.86f + 0.10f * Mathf.Sin(3f * theta + phase) + 0.05f * Mathf.Sin(5f * theta - phase);
@@ -8054,20 +8080,27 @@ namespace PillarsAbove
             var axis = new Vector2(-0.46f, 0.30f);
             var along = Mathf.Clamp01(Vector2.Dot(p - a, axis) / axis.sqrMagnitude);
             var headland = (p - a - axis * along).magnitude - 0.18f;
-            var islet = (p - new Vector2(1.20f, 0.53f)).magnitude - 0.18f;
-            return Mathf.Min(Mathf.Min(mainland, headland), islet);
+            return Mathf.Min(mainland, headland);
         }
 
         private static float SampleIslandElevation(Vector2 offset, int seed, IslandGenerationSettings settings)
         {
             var p = IslandLocalPoint(offset, seed);
             var inland = Mathf.Max(0f, -IslandCoastDistance(offset, seed));
-            var coast = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(inland / 0.28f));
+            var coast = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(inland / 0.16f));
             var phaseX = StableSignedNoise(seed, 67) * 180f + 200f;
             var phaseY = StableSignedNoise(seed, 149) * 180f + 200f;
-            var west = new Vector2((p.x + 0.24f) / 0.66f, (p.y - 0.12f) / 0.48f).sqrMagnitude;
-            var east = new Vector2((p.x - 0.29f) / 0.39f, (p.y - 0.25f) / 0.32f).sqrMagnitude;
+            var main = p / 0.58f;
+            var west = new Vector2((main.x + 0.24f) / 0.66f, (main.y - 0.12f) / 0.48f).sqrMagnitude;
+            var east = new Vector2((main.x - 0.29f) / 0.39f, (main.y - 0.25f) / 0.32f).sqrMagnitude;
             var uplands = Mathf.Max(Mathf.Exp(-west), Mathf.Exp(-east) * 0.85f);
+            for (var i = 0; i < ArchipelagoIslands.Length; i++)
+            {
+                var part = ArchipelagoIslands[i];
+                var local = new Vector2((p.x - part.x) / part.z, (p.y - part.y) / part.w);
+                var plateau = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.55f, 1.05f, local.magnitude));
+                uplands = Mathf.Max(uplands, plateau * (0.68f - i * 0.10f));
+            }
             var noise = (Mathf.PerlinNoise(phaseX + p.x * 2f, phaseY + p.y * 2f) - 0.5f) * settings.Roughness * 0.28f;
             var elevation = Mathf.Pow(Mathf.Clamp01(uplands + noise), settings.Slope) * coast;
             // Broad shelves instead of a new narrow contour at every cell height.

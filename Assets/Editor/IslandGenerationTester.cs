@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using PillarsAbove;
 using UnityEditor;
@@ -30,6 +31,7 @@ public static class IslandGenerationTester
                 .GroupBy(vertex => vertex).Select(group => group.Count()).ToArray();
             if (!incidence.Any(count => count == 3) || !incidence.Any(count => count > 4))
                 throw new InvalidOperationException("The original irregular grid junctions were replaced.");
+            CheckArchipelago();
             CheckPicking(baseline);
             CheckVisibleSurface();
 
@@ -45,6 +47,7 @@ public static class IslandGenerationTester
             if (generationCount != 3 || changed.SequenceEqual(baseline))
                 throw new InvalidOperationException("Applying a different seed must generate a different island.");
             CheckPicking(changed);
+            CheckArchipelago();
             var target = changed.OrderByDescending(point => point.y).First();
             var ray = new Ray(target + Vector3.up * 20f, Vector3.down);
             if (grid.EditorTestPlaceFromWorldRay(ray, out var key, out _) == null ||
@@ -57,6 +60,29 @@ public static class IslandGenerationTester
 
             Vector3[] SurfaceCenters() => Enumerable.Range(0, grid.PillarQuads.Count)
                 .Select(grid.GetIslandSurfaceCenter).ToArray();
+
+            void CheckArchipelago()
+            {
+                var parents = Enumerable.Range(0, grid.PillarQuads.Count).ToArray();
+                var owners = new Dictionary<(int, int), int>();
+                for (var i = 0; i < grid.PillarQuads.Count; i++)
+                for (var edge = 0; edge < 4; edge++)
+                {
+                    var a = grid.PillarQuads[i].GetVertex(edge);
+                    var b = grid.PillarQuads[i].GetVertex((edge + 1) % 4);
+                    var key = (Math.Min(a, b), Math.Max(a, b));
+                    if (owners.TryGetValue(key, out var neighbor)) parents[Root(i)] = Root(neighbor);
+                    else owners.Add(key, i);
+                }
+                var islands = Enumerable.Range(0, parents.Length).GroupBy(Root).Count(group => group.Count() >= 4);
+                if (islands < 4) throw new InvalidOperationException($"Expected separated buildable islands, found {islands}.");
+                Debug.Log($"Archipelago connectivity passed: {islands} separate landmasses with at least four cells each.");
+                int Root(int index)
+                {
+                    while (parents[index] != index) { parents[index] = parents[parents[index]]; index = parents[index]; }
+                    return index;
+                }
+            }
 
             void CheckVisibleSurface()
             {

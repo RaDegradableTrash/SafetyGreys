@@ -10,6 +10,7 @@ Shader "PillarsAbove/StratifiedPillar"
         _GrassColor ("Plateau Grass", Color) = (0.39, 0.59, 0.32, 1)
         _CliffColor ("Cliff Rock", Color) = (0.63, 0.43, 0.31, 1)
         _IslandWaterHeight ("Island Sea Level", Float) = 0
+        _IslandRelief ("Island Relief", Float) = 11
         _GradientBottom ("Gradient Bottom Height", Float) = -24
         _GradientMiddle ("Gradient Middle Height", Float) = 46
         _GradientTop ("Gradient Top Height", Float) = 136
@@ -47,6 +48,7 @@ Shader "PillarsAbove/StratifiedPillar"
         float _IslandPalette;
         fixed4 _SandColor, _GrassColor, _CliffColor;
         float _IslandWaterHeight;
+        float _IslandRelief;
         float _GradientBottom;
         float _GradientMiddle;
         float _GradientTop;
@@ -132,9 +134,12 @@ Shader "PillarsAbove/StratifiedPillar"
                 float topFace = smoothstep(0.55, 0.90, normalize(IN.worldNormal).y);
                 float land = smoothstep(1.6, 2.8, height);
                 fixed3 plateau = lerp(_SandColor.rgb, _GrassColor.rgb, land);
-                float strata = 0.94 + 0.06 * sin(height * 1.8);
-                fixed3 cliff = lerp(_SandColor.rgb * 0.88, _CliffColor.rgb * strata, land);
-                stoneColor = lerp(cliff, plateau, topFace);
+                fixed3 cliff = lerp(_SandColor.rgb * 0.88, _CliffColor.rgb, land);
+                // One monotonic height ramp for every color family: lower sand,
+                // grass and rock are deeper versions of their higher counterparts.
+                float altitude = saturate(height / max(0.01, _IslandRelief));
+                float brightness = lerp(0.60, 1.15, smoothstep(0.0, 1.0, altitude));
+                stoneColor = lerp(cliff, plateau, topFace) * brightness;
             }
 
             float wetness = 1.0 - smoothstep(
