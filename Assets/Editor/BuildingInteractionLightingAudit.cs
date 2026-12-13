@@ -75,7 +75,12 @@ public static class BuildingInteractionLightingAudit
     static Color32[] Capture()
     {
         foreach(var batch in grid.GetComponentsInChildren<MeshRenderer>())
-            if(batch.name.StartsWith("Building batch - ")) batch.gameObject.layer=30;
+            if(batch.name.StartsWith("Building batch - "))
+            {
+                if(batch.sharedMaterial.shader.name != "PillarsAbove/BuildingTileFlat")
+                    throw new Exception("Runtime buildings are using the wrong shader.");
+                batch.gameObject.layer=30;
+            }
         if(grid.EditorTestEnabledAuthoredTileRendererCount()!=0 || grid.EditorTestEnabledBatchedBuildingRendererCount()!=1)
             throw new Exception("An intermediate authored-renderer frame was exposed.");
         camera.Render();RenderTexture.active=target;

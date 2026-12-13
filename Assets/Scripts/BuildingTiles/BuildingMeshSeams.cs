@@ -17,6 +17,7 @@ namespace PillarsAbove.BuildingTiles
             {
                 keys[i] = Vector3Int.RoundToInt(vertices[i] * 10000f);
                 representatives.TryAdd(keys[i], i);
+                vertices[i] = vertices[representatives[keys[i]]];
             }
             var counts = new Dictionary<(Vector3Int, Vector3Int), int>();
             for (var i = 0; i < triangles.Count; i += 3)
@@ -101,6 +102,7 @@ namespace PillarsAbove.BuildingTiles
                     path.Add(point);
                 }
             }
+            mesh.SetVertices(vertices); // Weld the rendered positions as well as the topology keys.
             if (patches > 0)
             {
                 mesh.SetVertices(vertices);

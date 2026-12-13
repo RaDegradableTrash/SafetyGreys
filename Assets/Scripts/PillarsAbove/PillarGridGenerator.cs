@@ -6080,7 +6080,11 @@ namespace PillarsAbove
         {
             if (buildingPlacementMaterial == null)
             {
-                buildingPlacementMaterial = CreateMaterial("Runtime Building Placement", buildingPlacementColor, 0f, 0.24f);
+                var shader = Shader.Find("PillarsAbove/BuildingTileFlat");
+                buildingPlacementMaterial = shader != null
+                    ? new Material(shader) { name = "Runtime Building Placement", color = buildingPlacementColor }
+                    : CreateMaterial("Runtime Building Placement", buildingPlacementColor, 0f, 0.24f);
+                if (buildingPlacementMaterial.HasProperty("_Banding")) buildingPlacementMaterial.SetFloat("_Banding", 0f);
                 ConfigureOpaquePlacementMaterial(buildingPlacementMaterial, buildingPlacementColor);
             }
             return buildingPlacementMaterial;

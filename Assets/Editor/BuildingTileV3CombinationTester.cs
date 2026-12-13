@@ -278,6 +278,13 @@ public static class BuildingTileV3CombinationTester
         }
     }
 
+    private static bool auditIntersections;
+    public static void RunNativeIntersectionAudit()
+    {
+        auditIntersections=true;
+        try { RunNativeBuildingSeams(); }
+        finally { auditIntersections=false; }
+    }
     [MenuItem("Tools/Pillars Above/Test Native Building Seams")]
     public static void RunNativeBuildingSeams()
     {
@@ -320,6 +327,51 @@ public static class BuildingTileV3CombinationTester
                 grid.EditorTestPlaceUnifiedCellByIdentity(candidates[0], 0, 0, band + layer, Vector3.up, out _, out _);
                 grid.EditorTestPlaceUnifiedCellByIdentity(candidates[8], 0, 0, band + layer, Vector3.up, out _, out _);
                 VerifyBatch();
+            }
+            if(auditIntersections)
+            {
+                var intersections=0;
+                var previousBackfaces=Physics.queriesHitBackfaces;Physics.queriesHitBackfaces=true;
+                try
+                {
+                    foreach(var filter in host.GetComponentsInChildren<MeshFilter>())
+                    {
+                        if(!filter.name.StartsWith("Building batch - ")) continue;
+                        var probe=new GameObject("Mesh intersection probe",typeof(MeshCollider));
+                        probe.transform.SetPositionAndRotation(filter.transform.position,filter.transform.rotation);
+                        probe.transform.localScale=filter.transform.lossyScale;
+                        var collider=probe.GetComponent<MeshCollider>();collider.sharedMesh=filter.sharedMesh;
+                        try
+                        {
+                            var vertices=filter.sharedMesh.vertices;var triangles=filter.sharedMesh.triangles;
+                            for(var t=0;t<triangles.Length;t+=3)
+                            for(var edge=0;edge<3;edge++)
+                            {
+                                var a=filter.transform.TransformPoint(vertices[triangles[t+edge]]);
+                                var b=filter.transform.TransformPoint(vertices[triangles[t+(edge+1)%3]]);
+                                var delta=b-a;var length=delta.magnitude;
+                                if(length<0.0004f)continue;
+                                if(collider.Raycast(new Ray(a+delta.normalized*0.0001f,delta.normalized),out var hit,length-0.0002f))
+                                {
+                                    if(hit.triangleIndex==t/3 || Mathf.Abs(Vector3.Dot(hit.normal,delta.normalized))<0.0001f) continue;
+                                    var bary=hit.barycentricCoordinate;
+                                    if(Mathf.Min(bary.x,Mathf.Min(bary.y,bary.z))<0.0001f)continue;
+                                    var hitStart=hit.triangleIndex*3;
+                                    var contactAtVertex=false;
+                                    for(var corner=0;corner<3;corner++)
+                                        contactAtVertex|=(filter.transform.TransformPoint(vertices[triangles[hitStart+corner]])-hit.point).sqrMagnitude<1e-8f;
+                                    if(contactAtVertex)continue;
+                                    if(intersections<20)Debug.Log($"SELF INTERSECTION at {hit.point} triangle {t/3} against {hit.triangleIndex}");
+                                    intersections++;
+                                }
+                            }
+                        }
+                        finally{UnityEngine.Object.DestroyImmediate(probe);}
+                    }
+                }
+                finally{Physics.queriesHitBackfaces=previousBackfaces;}
+                if(intersections>0)throw new InvalidOperationException($"Native building mesh has {intersections} potential surface crossings.");
+                Debug.Log("Native building mesh intersection audit passed.");
             }
             var bounds = new Bounds();
             var haveBounds = false;

@@ -8,6 +8,7 @@ Shader "PillarsAbove/BuildingTileFlat"
         _ShadowTint   ("Shadow Tint",  Color)  = (0.46, 0.46, 0.52, 1)
         _LightTint    ("Light Tint",   Color)  = (1.10, 1.04, 0.92, 1)
         _AmbientBoost ("Ambient Boost", Range(0,1)) = 0.5
+        _Banding ("Cel Banding Strength", Range(0,1)) = 1
         _Bands        ("Cel Bands",    Range(1,8))  = 3
         _RimColor     ("Rim Color",    Color)  = (0.18, 0.20, 0.26, 1)
         _RimPower     ("Rim Power",    Range(0.5, 8)) = 3.0
@@ -56,6 +57,7 @@ Shader "PillarsAbove/BuildingTileFlat"
             half4 _LightTint;
             half  _AmbientBoost;
             half  _Bands;
+            half _Banding;
             half4 _RimColor;
             half  _RimPower;
             half  _RimStrength;
@@ -89,7 +91,7 @@ Shader "PillarsAbove/BuildingTileFlat"
                 // then cel-quantize into discrete bands.
                 float hl = ndl * 0.5 + 0.5;
                 float banded = floor(hl * _Bands) / _Bands;
-                banded = saturate(banded);
+                banded = lerp(hl, saturate(banded), _Banding);
 
                 UNITY_LIGHT_ATTENUATION(atten, i, i.worldPos);
 
@@ -144,7 +146,8 @@ Shader "PillarsAbove/BuildingTileFlat"
             v2f vert(appdata v)
             {
                 v2f o;
-                TRANSFER_SHADOW_CASTER_NORMALOFFSET(o)
+                // Shared seam vertices must cast from one position regardless of their normals.
+                TRANSFER_SHADOW_CASTER(o)
                 return o;
             }
 
