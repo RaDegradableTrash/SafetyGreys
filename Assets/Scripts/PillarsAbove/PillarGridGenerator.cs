@@ -2534,14 +2534,18 @@ namespace PillarsAbove
                 globalHighlightUntil = Time.unscaledTime + 0.4f;
             }
 
-            if (Input.GetKey(KeyCode.Backspace) || Time.unscaledTime < globalHighlightUntil)
+            var showAllPlacementCells = Application.isFocused && Input.GetKey(KeyCode.Tab);
+            var gridColor = showAllPlacementCells ? activeCellColor : pillarHighlightGridColor;
+            pillarHighlightGridMaterial.SetColor("_Color", gridColor);
+            pillarHighlightGridMaterial.SetColor("_EmissionColor", gridColor * 1.15f);
+            if (showAllPlacementCells || Input.GetKey(KeyCode.Backspace) || Time.unscaledTime < globalHighlightUntil)
             {
                 SetHighlightMaterial(pillarHighlightGridMaterial, Vector3.zero, 10000f, 1000f, 1f);
                 pillarHighlightGridLinesObject.SetActive(true);
                 HideActiveCellOutline();
                 if (waterGenerator != null)
                 {
-                    waterGenerator.ShowGlobalHoverGrid();
+                    waterGenerator.ShowGlobalHoverGrid(showAllPlacementCells ? activeCellColor : (Color?)null);
                 }
                 return;
             }

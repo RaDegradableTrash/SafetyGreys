@@ -276,13 +276,15 @@ namespace PillarsAbove
             return collider != null && collider.Raycast(ray, out hit, hoverRaycastDistance);
         }
 
-        public void ShowGlobalHoverGrid()
+        public void ShowGlobalHoverGrid(Color? color = null)
         {
             if (hoverGridLines == null || hoverGridMaterial == null)
             {
                 return;
             }
 
+            hoverGridMaterial.SetColor("_Color", color ?? hoverGridColor);
+            hoverGridMaterial.SetColor("_EmissionColor", (color ?? hoverGridColor) * 1.15f);
             PillarGridGenerator.SetHighlightMaterial(hoverGridMaterial, Vector3.zero, 10000f, 1000f, 1f);
             hoverGridLines.SetActive(true);
         }
@@ -294,6 +296,8 @@ namespace PillarsAbove
                 return;
             }
 
+            hoverGridMaterial.SetColor("_Color", hoverGridColor);
+            hoverGridMaterial.SetColor("_EmissionColor", hoverGridColor * 1.15f);
             if (materialBindingsDirty)
             {
                 ConfigureWaterHighlightMaterial();
