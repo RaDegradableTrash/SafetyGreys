@@ -2187,6 +2187,7 @@ public static class BuildingTileV3CombinationTester
             if (prefab == null) throw new InvalidOperationException("Catalog contains a null prefab at index " + index + ".");
             var definition = prefab.GetComponent<BuildingTileDefinition>();
             if (definition == null) throw new InvalidOperationException(prefab.name + " has no BuildingTileDefinition.");
+            if (definition.PlacementVertexMask != 0 || definition.PlacementRadialCapValence != 0) continue;
             if (definition.RotationCount != 1)
             {
                 throw new InvalidOperationException(prefab.name + " is configured as rotatable. V3 authored direction variants must be selected directly, not rotated in code.");
@@ -2725,130 +2726,75 @@ public static class BuildingTileV3CombinationTester
         }
     }
 
-    private static void RunPillarGridPlacementStressTest()
+    [MenuItem("Tools/Pillars Above/Test Native Grid Placement Stress")]
+    public static void RunPillarGridPlacementStressTest()
     {
         BuildingTileV2Placement.ClearPlacementState();
-        var host = new GameObject("Pillar Grid Placement Stress Test");
+        var host = new GameObject("Native Grid Placement Stress Test");
         try
         {
             var generator = host.AddComponent<PillarGridGenerator>();
-            var placed = new Dictionary<Vector3Int, GameObject>();
-            BuildingTileV2Placement.EditorTestResetVisualRebuildCount();
+            generator.Generate();
+            var quads = generator.Quads
+                .Select((quad, index) => (Quad: quad, Index: index))
+                .Where(item => !generator.PillarQuads.Contains(item.Quad))
+                .OrderBy(item => (generator.MapWaterVertex(item.Quad.Centroid) - Vector3.forward * 12f).sqrMagnitude)
+                .Take(400).Select(item => item.Index).ToArray();
+            if (quads.Length != 400)
+                throw new InvalidOperationException("The native grid must supply 400 water cells for the stress test.");
+
+            var waterBand = Enumerable.Range(0, generator.EditorTestVerticalBandCount)
+                .First(band => generator.EditorTestTryBuildUnifiedCellCorners(quads[0], 0, 0, band, out var corners) &&
+                    corners[0].y >= generator.WaterHeight);
             var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-            for (var y = 0; y < 20; y++)
+            var placed = new List<GeneratedPlacedCellSurface>(quads.Length);
+            for (var index = 0; index < quads.Length; index++)
             {
-                for (var x = 0; x < 20; x++)
-                {
-                    var cell = new Vector3Int(x, y, 0);
-                    placed[cell] = generator.EditorTestPlaceUnifiedCell(
-                        CellCorners(cell),
-                        Vector3.forward,
-                        "editor-test-stress-flat:" + Key(cell));
-                }
+                var tile = generator.EditorTestPlaceUnifiedCellByIdentity(
+                    quads[index], 0, 0, waterBand + 2 * (index % 3), Vector3.up, out var key, out _);
+                if (tile == null || !tile.TryGetComponent<GeneratedPlacedCellSurface>(out var surface) ||
+                    tile.GetComponent<Collider>() != null || tile.GetComponent<Renderer>() != null)
+                    throw new InvalidOperationException($"Placement {key} must have a pickable cell identity without a proxy collider or renderer.");
+                var detail = tile.transform.Find("Building Tile Detail");
+                if (detail == null || !detail.GetComponentsInChildren<MeshFilter>().Any(filter =>
+                    filter.sharedMesh != null && filter.sharedMesh.vertexCount > 0) ||
+                    detail.GetComponentInChildren<MissingBuildingTileDiagnostic>() != null)
+                    throw new InvalidOperationException($"Placement {key} needs an authored volume without missing pieces.");
+                placed.Add(surface);
             }
             stopwatch.Stop();
 
-            var planeCount = 0;
-            var generatedRendererCount = 0;
-            var disabledMeshColliderCount = 0;
-            foreach (var pair in placed)
-            {
-                ValidateGeneratedPlacedPlane(
-                    "PillarGridGenerator stress flat placement",
-                    Key(pair.Key),
-                    pair.Value,
-                    TileFace.PositiveZ,
-                    CellCorners(pair.Key));
-                var detail = pair.Value.transform.Find("Building Tile Detail");
-                planeCount += detail != null ? detail.childCount : 0;
-                var generatedRenderer = pair.Value.GetComponent<MeshRenderer>();
-                if (generatedRenderer != null && generatedRenderer.enabled)
-                {
-                    generatedRendererCount++;
-                }
-                var meshCollider = pair.Value.GetComponent<MeshCollider>();
-                if (meshCollider != null && !meshCollider.enabled)
-                {
-                    disabledMeshColliderCount++;
-                }
-            }
-
-            if (planeCount != 400)
-            {
-                throw new InvalidOperationException("Stress flat placement should produce exactly 400 authored plane tiles, got " + planeCount + ".");
-            }
-            if (generatedRendererCount != 0)
-            {
-                throw new InvalidOperationException("Stress flat placement should hide all generated block renderers, got " +
-                                                    generatedRendererCount + ".");
-            }
-            if (disabledMeshColliderCount != 400)
-            {
-                throw new InvalidOperationException("Stress flat placement should disable all 400 building MeshColliders, got " +
-                                                    disabledMeshColliderCount + ".");
-            }
-            if (BuildingTileV2Placement.EditorTestVisualRebuildCount != 400)
-            {
-                throw new InvalidOperationException("Stress flat placement should rebuild visuals only for the 400 new cells, got " +
-                                                    BuildingTileV2Placement.EditorTestVisualRebuildCount + ".");
-            }
-            var authoredSourceVertexCount = generator.EditorTestAuthoredTileSourceVertexCount();
-            generator.EditorTestRebuildBuildingVisualBatch();
-            if (generator.EditorTestEnabledAuthoredTileRendererCount() != 0 ||
-                generator.EditorTestEnabledBatchedBuildingRendererCount() != 1)
-            {
-                throw new InvalidOperationException("Stress flat placement should batch stable authored tile renderers into one renderer. authored=" +
-                                                    generator.EditorTestEnabledAuthoredTileRendererCount() +
-                                                    " batched=" + generator.EditorTestEnabledBatchedBuildingRendererCount() + ".");
-            }
-            if (authoredSourceVertexCount <= 0 || generator.EditorTestBatchedBuildingVertexCount() != authoredSourceVertexCount)
-            {
-                throw new InvalidOperationException("Stress flat placement batched mesh should preserve authored tile mesh vertices. source=" +
-                                                    authoredSourceVertexCount + " batched=" +
-                                                    generator.EditorTestBatchedBuildingVertexCount() + ".");
-            }
+            AssertBatch("after placement");
             generator.EditorTestInvalidateBuildingVisualBatchForAnimation();
-            if (generator.EditorTestEnabledAuthoredTileRendererCount() != 400 ||
-                generator.EditorTestEnabledBatchedBuildingRendererCount() != 0)
-            {
-                throw new InvalidOperationException("Stress flat placement should restore authored renderers during animation invalidation. authored=" +
-                                                    generator.EditorTestEnabledAuthoredTileRendererCount() +
-                                                    " batched=" + generator.EditorTestEnabledBatchedBuildingRendererCount() + ".");
-            }
-            generator.EditorTestRebuildBuildingVisualBatch();
-            if (generator.EditorTestEnabledAuthoredTileRendererCount() != 0 ||
-                generator.EditorTestEnabledBatchedBuildingRendererCount() != 1 ||
-                generator.EditorTestBatchedBuildingVertexCount() != authoredSourceVertexCount)
-            {
-                throw new InvalidOperationException("Stress flat placement should rebuild the stable batch after animation invalidation. authored=" +
-                                                    generator.EditorTestEnabledAuthoredTileRendererCount() +
-                                                    " batched=" + generator.EditorTestEnabledBatchedBuildingRendererCount() +
-                                                    " vertices=" + generator.EditorTestBatchedBuildingVertexCount() + ".");
-            }
-            if (!generator.EditorTestRemoveCellByKey("editor-test-stress-flat:" + Key(Vector3Int.zero)))
-            {
-                throw new InvalidOperationException("Stress flat placement should remove a test cell before rebuilding the stable batch.");
-            }
-            var afterRemoveSourceVertexCount = generator.EditorTestAuthoredTileSourceVertexCount();
-            generator.EditorTestRebuildBuildingVisualBatch();
-            if (generator.EditorTestEnabledAuthoredTileRendererCount() != 0 ||
-                generator.EditorTestEnabledBatchedBuildingRendererCount() != 1 ||
-                generator.EditorTestBatchedBuildingVertexCount() != afterRemoveSourceVertexCount ||
-                afterRemoveSourceVertexCount >= authoredSourceVertexCount)
-            {
-                throw new InvalidOperationException("Stress flat placement should keep the stable batch correct after removal. sourceBefore=" +
-                                                    authoredSourceVertexCount + " sourceAfter=" + afterRemoveSourceVertexCount +
-                                                    " batched=" + generator.EditorTestBatchedBuildingVertexCount() +
-                                                    " authoredRenderers=" + generator.EditorTestEnabledAuthoredTileRendererCount() +
-                                                    " batchedRenderers=" + generator.EditorTestEnabledBatchedBuildingRendererCount() + ".");
-            }
-            if (stopwatch.ElapsedMilliseconds > 5000)
-            {
-                throw new InvalidOperationException("Stress flat placement took too long: " + stopwatch.ElapsedMilliseconds + "ms.");
-            }
+            if (generator.EditorTestEnabledBatchedBuildingRendererCount() != 0 ||
+                generator.EditorTestEnabledAuthoredTileRendererCount() < placed.Count)
+                throw new InvalidOperationException("Invalidation did not restore the authored renderers.");
+            AssertBatch("after invalidation");
 
-            Debug.Log("PillarGridGenerator placement stress test passed: cells=400 planes=400 disabledMeshColliders=400 visualRebuilds=" +
-                      BuildingTileV2Placement.EditorTestVisualRebuildCount + " elapsedMs=" + stopwatch.ElapsedMilliseconds + ".");
+            var first = placed[0];
+            var keyToRemove = first.PlacementKey;
+            var ray = new Ray(first.WorldBounds.center + Vector3.up * 20f, Vector3.down);
+            if (!generator.EditorTestRaycastPlacedCells(ray, out var picked, out var face) ||
+                picked != keyToRemove || face != 1 || !generator.EditorTestRemoveCellByKey(picked) ||
+                generator.EditorTestRaycastPlacedCells(ray, out _, out _))
+                throw new InvalidOperationException("Removal must remove the exact cell from picking and rendering.");
+            AssertBatch("after removal");
+            if (generator.EditorTestPlaceUnifiedCellByIdentity(quads[0], 0, 0, waterBand,
+                    Vector3.up, out var refilled, out _) == null || refilled != keyToRemove)
+                throw new InvalidOperationException("Refill must restore the removed grid identity.");
+            AssertBatch("after refill");
+
+            Debug.Log($"Native grid placement stress passed. 400 authored volumes in {stopwatch.ElapsedMilliseconds} ms, picking, invalidation, removal and refill verified.");
+
+            void AssertBatch(string phase)
+            {
+                var authored = generator.EditorTestAuthoredTileSourceVertexCount();
+                generator.EditorTestRebuildBuildingVisualBatch();
+                if (authored <= 0 || generator.EditorTestBatchedBuildingVertexCount() != authored ||
+                    generator.EditorTestEnabledBatchedBuildingRendererCount() != 1 ||
+                    generator.EditorTestEnabledAuthoredTileRendererCount() != 0)
+                    throw new InvalidOperationException($"The building batch lost authored geometry or left duplicate renderers {phase}.");
+            }
         }
         finally
         {

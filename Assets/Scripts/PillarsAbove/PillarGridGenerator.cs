@@ -119,11 +119,16 @@ namespace PillarsAbove
         private readonly Dictionary<Mesh, Vector3[]> meshVertexCache = new Dictionary<Mesh, Vector3[]>();
         private readonly Vector3[] gridHitCornerBuffer = new Vector3[4];
         private readonly Vector3[] placedRaycastCornerBuffer = new Vector3[4];
-        private GameObject combinedBuildingVisualObject;
-        private Mesh combinedBuildingVisualMesh;
+        private sealed class BuildingVisualBatch
+        {
+            public GameObject Object;
+            public Mesh Mesh;
+            public readonly List<CombineInstance> Parts = new List<CombineInstance>();
+        }
+
+        private readonly Dictionary<Material, BuildingVisualBatch> buildingBatches = new Dictionary<Material, BuildingVisualBatch>();
         private Coroutine buildingVisualBatchCoroutine;
         private readonly List<MeshRenderer> batchedBuildingRenderers = new List<MeshRenderer>();
-        private readonly List<CombineInstance> buildingVisualCombines = new List<CombineInstance>();
         private readonly List<MeshFilter> buildingVisualFilters = new List<MeshFilter>();
         private readonly BuildingTileV2Placement.TileCellContext pillarBuildingTileContext = new BuildingTileV2Placement.TileCellContext();
         private readonly Dictionary<int, BuildingTileV2Placement.FootprintSector[][]> placementFootprints =
@@ -240,12 +245,8 @@ namespace PillarsAbove
             DestroyRuntimeObject(pillarGridMesh);
             DestroyRuntimeObject(pillarHighlightGridMesh);
             DestroyRuntimeObject(activeCellOutlineMesh);
-            DestroyRuntimeObject(combinedBuildingVisualMesh);
+            ClearBuildingBatches();
             ClearPillarSurfaceChunks();
-            if (combinedBuildingVisualObject != null)
-            {
-                DestroyRuntimeObject(combinedBuildingVisualObject);
-            }
             meshVertexCache.Clear();
         }
 
@@ -284,6 +285,8 @@ namespace PillarsAbove
                 relaxationIterations,
                 relaxationStrength);
             ClearRuntimePlacements();
+            HideActiveCellOutline();
+            ClearActiveCellOutlineCache();
             hasCachedBaseWaterTileBounds = false;
             Vertices = gridData.Vertices;
             Quads = gridData.Quads;
@@ -2449,7 +2452,6 @@ namespace PillarsAbove
         private void Update()
         {
             UpdatePillarHighlightGrid();
-            HandlePlacementInput();
         }
 
         private void ConfigureRealtimeLighting()
@@ -2558,23 +2560,19 @@ namespace PillarsAbove
             }
         }
 
-        private void HandlePlacementInput()
+        private void OnGUI()
         {
-            if (Input.GetMouseButton(2) || Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift))
-            {
-                return;
-            }
-
-            if (Input.GetMouseButtonDown(1) && TryGetCurrentGridHit(out var removalHit))
-            {
-                RemoveCell(removalHit);
-            }
-            else if (Input.GetMouseButtonDown(0) && TryGetCurrentGridHit(out var placementHit))
-            {
-                PlaceCell(placementHit);
-            }
+            var input = Event.current;
+            if (!Application.isPlaying || input.type != EventType.MouseDown ||
+                input.button > 1 || input.shift || Input.GetMouseButton(2)) return;
+            var camera = Camera.main;
+            if (camera == null) return;
+            var point = new Vector2(input.mousePosition.x, Screen.height - input.mousePosition.y);
+            if (!TryGetGridHitFromRay(camera.ScreenPointToRay(point), out var hit)) return;
+            if (input.button == 1) RemoveCell(hit);
+            else PlaceCell(hit);
+            input.Use();
         }
-
         private bool TryGetCurrentGridHit(out GridSurfaceHit gridHit, bool resolvePlacement = true)
         {
             gridHit = default(GridSurfaceHit);
@@ -5905,17 +5903,15 @@ namespace PillarsAbove
 
         private void InvalidateBuildingVisualBatchForAnimation()
         {
-            if (combinedBuildingVisualObject == null || !combinedBuildingVisualObject.activeSelf)
-            {
-                return;
-            }
+            if (batchedBuildingRenderers.Count == 0) return;
             HideGeneratedBuildingFillRenderers();
             foreach (var renderer in batchedBuildingRenderers)
             {
                 if (renderer != null) renderer.enabled = true;
             }
             batchedBuildingRenderers.Clear();
-            combinedBuildingVisualObject.SetActive(false);
+            foreach (var batch in buildingBatches.Values)
+                batch.Object.SetActive(false);
         }
 
         private IEnumerator RebuildBuildingVisualBatchNextFrame()
@@ -5931,29 +5927,15 @@ namespace PillarsAbove
             batchedBuildingRenderers.Clear();
             if (placementRoot == null || placedCells.Count == 0)
             {
-                DestroyRuntimeObject(combinedBuildingVisualMesh);
-                combinedBuildingVisualMesh = null;
-                if (combinedBuildingVisualObject != null)
-                {
-                    combinedBuildingVisualObject.SetActive(false);
-                }
+                ClearBuildingBatches();
                 return;
             }
 
             var worldToPlacement = placementRoot.worldToLocalMatrix;
-            foreach (var entry in placedCells)
+            foreach (var placed in placedCells.Values)
             {
-                var placed = entry.Value;
-                if (placed == null)
-                {
-                    continue;
-                }
-
-                var detail = placed.transform.Find("Building Tile Detail");
-                if (detail == null)
-                {
-                    continue;
-                }
+                var detail = placed != null ? placed.transform.Find("Building Tile Detail") : null;
+                if (detail == null) continue;
 
                 detail.GetComponentsInChildren(true, buildingVisualFilters);
                 foreach (var filter in buildingVisualFilters)
@@ -5962,11 +5944,28 @@ namespace PillarsAbove
                     if (mesh == null || mesh.vertexCount == 0 ||
                         filter.GetComponentInParent<MissingBuildingTileDiagnostic>() != null ||
                         !filter.TryGetComponent<MeshRenderer>(out var renderer))
-                    {
                         continue;
-                    }
 
-                    buildingVisualCombines.Add(new CombineInstance
+                    var material = renderer.sharedMaterial != null ? renderer.sharedMaterial : GetBuildingPlacementMaterial();
+                    if (!buildingBatches.TryGetValue(material, out var batch))
+                    {
+                        var batchObject = new GameObject("Building batch - " + material.name,
+                            typeof(MeshFilter), typeof(MeshRenderer));
+                        batchObject.transform.SetParent(placementRoot, false);
+                        var meshRenderer = batchObject.GetComponent<MeshRenderer>();
+                        meshRenderer.sharedMaterial = material;
+                        meshRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+                        meshRenderer.receiveShadows = true;
+                        var batchMesh = new Mesh
+                        {
+                            name = batchObject.name,
+                            indexFormat = UnityEngine.Rendering.IndexFormat.UInt32
+                        };
+                        batchObject.GetComponent<MeshFilter>().sharedMesh = batchMesh;
+                        batch = new BuildingVisualBatch { Object = batchObject, Mesh = batchMesh };
+                        buildingBatches.Add(material, batch);
+                    }
+                    batch.Parts.Add(new CombineInstance
                     {
                         mesh = mesh,
                         transform = worldToPlacement * filter.transform.localToWorldMatrix
@@ -5974,45 +5973,32 @@ namespace PillarsAbove
                     batchedBuildingRenderers.Add(renderer);
                 }
             }
-
             buildingVisualFilters.Clear();
-            DestroyRuntimeObject(combinedBuildingVisualMesh);
-            combinedBuildingVisualMesh = null;
-            if (buildingVisualCombines.Count == 0)
+
+            foreach (var batch in buildingBatches.Values)
             {
-                if (combinedBuildingVisualObject != null)
+                batch.Mesh.Clear();
+                var active = batch.Parts.Count > 0;
+                if (active)
                 {
-                    combinedBuildingVisualObject.SetActive(false);
+                    batch.Mesh.CombineMeshes(batch.Parts.ToArray(), true, true, false);
+                    batch.Mesh.RecalculateBounds();
+                    batch.Parts.Clear();
                 }
-                return;
+                batch.Object.SetActive(active);
             }
+            foreach (var renderer in batchedBuildingRenderers) renderer.enabled = false;
+        }
 
-            if (combinedBuildingVisualObject == null)
+        private void ClearBuildingBatches()
+        {
+            foreach (var batch in buildingBatches.Values)
             {
-                combinedBuildingVisualObject = new GameObject("Batched Authored Building Tiles", typeof(MeshFilter), typeof(MeshRenderer));
-                combinedBuildingVisualObject.transform.SetParent(placementRoot, false);
+                batch.Object.SetActive(false);
+                DestroyRuntimeObject(batch.Mesh);
+                DestroyRuntimeObject(batch.Object);
             }
-
-            combinedBuildingVisualMesh = new Mesh
-            {
-                name = "Batched Authored Building Tiles",
-                indexFormat = UnityEngine.Rendering.IndexFormat.UInt32
-            };
-            combinedBuildingVisualMesh.CombineMeshes(buildingVisualCombines.ToArray(), true, true, false);
-            buildingVisualCombines.Clear();
-            combinedBuildingVisualMesh.RecalculateBounds();
-
-            var meshFilter = combinedBuildingVisualObject.GetComponent<MeshFilter>();
-            meshFilter.sharedMesh = combinedBuildingVisualMesh;
-            var meshRenderer = combinedBuildingVisualObject.GetComponent<MeshRenderer>();
-            meshRenderer.sharedMaterial = GetBuildingPlacementMaterial();
-            meshRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
-            meshRenderer.receiveShadows = true;
-            combinedBuildingVisualObject.SetActive(true);
-            foreach (var renderer in batchedBuildingRenderers)
-            {
-                renderer.enabled = false;
-            }
+            buildingBatches.Clear();
         }
 
         private void HideGeneratedBuildingFillRenderers()
@@ -6071,13 +6057,7 @@ namespace PillarsAbove
                 StopCoroutine(buildingVisualBatchCoroutine);
                 buildingVisualBatchCoroutine = null;
             }
-            DestroyRuntimeObject(combinedBuildingVisualMesh);
-            combinedBuildingVisualMesh = null;
-            if (combinedBuildingVisualObject != null)
-            {
-                DestroyRuntimeObject(combinedBuildingVisualObject);
-                combinedBuildingVisualObject = null;
-            }
+            ClearBuildingBatches();
             if (placementRoot != null)
             {
                 DestroyRuntimeObject(placementRoot.gameObject);
@@ -6598,10 +6578,10 @@ namespace PillarsAbove
 
         public int EditorTestEnabledBatchedBuildingRendererCount()
         {
-            var renderer = combinedBuildingVisualObject != null
-                ? combinedBuildingVisualObject.GetComponent<MeshRenderer>()
-                : null;
-            return renderer != null && renderer.enabled && combinedBuildingVisualObject.activeSelf ? 1 : 0;
+            var count = 0;
+            foreach (var batch in buildingBatches.Values)
+                if (batch.Object.activeSelf) count++;
+            return count;
         }
 
         public int EditorTestAuthoredTileSourceVertexCount()
@@ -6632,7 +6612,9 @@ namespace PillarsAbove
 
         public int EditorTestBatchedBuildingVertexCount()
         {
-            return combinedBuildingVisualMesh != null ? combinedBuildingVisualMesh.vertexCount : 0;
+            var count = 0;
+            foreach (var batch in buildingBatches.Values) count += batch.Mesh.vertexCount;
+            return count;
         }
 
         public bool EditorTestRemoveCellByKey(string key)

@@ -120,7 +120,7 @@ namespace PillarsAbove.BuildingTiles
             private readonly List<Vector3> normals = new List<Vector3>();
             private readonly List<int> triangles = new List<int>();
 
-            internal void AppendCell(Vector3[] corners, TileFace exterior, TileFace carvedFaces)
+            internal void AppendCell(Vector3[] corners, TileFace exterior, TileFace exactFaces)
             {
                 for (var octant = 0; octant < OctantUVW.Length; octant++)
                 {
@@ -132,7 +132,7 @@ namespace PillarsAbove.BuildingTiles
                     if (faces == TileFace.None) continue;
 
                     var octantCorners = OctantWorldCorners(corners, octant);
-                    if ((carvedFaces & outward) == TileFace.None)
+                    if ((exactFaces & outward) == TileFace.None)
                     {
                         AppendOctant(octantCorners, faces);
                         continue;
