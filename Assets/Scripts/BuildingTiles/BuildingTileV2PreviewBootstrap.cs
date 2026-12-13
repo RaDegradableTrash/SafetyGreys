@@ -40,7 +40,7 @@ namespace PillarsAbove.BuildingTiles
             }
 
             // Don't duplicate if the scene already has a generator (or a previous preview leaked).
-            if (Object.FindObjectOfType<BuildingWfcGenerator>() != null)
+            if (Object.FindAnyObjectByType<BuildingWfcGenerator>() != null)
             {
                 return;
             }
@@ -79,7 +79,7 @@ namespace PillarsAbove.BuildingTiles
         // the preview is consistent regardless of the scene's authored lighting.
         private static void ConfigurePreviewLighting()
         {
-            var sun = Object.FindObjectOfType<Light>();
+            var sun = Object.FindAnyObjectByType<Light>();
             if (sun == null)
             {
                 var sunObject = new GameObject("Preview Sun");

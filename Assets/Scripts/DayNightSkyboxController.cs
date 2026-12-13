@@ -217,7 +217,7 @@ public class DayNightSkyboxController : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     private static void AutoBootstrap()
     {
-        DayNightSkyboxController existing = FindFirstObjectByType<DayNightSkyboxController>(FindObjectsInactive.Include);
+        DayNightSkyboxController existing = FindAnyObjectByType<DayNightSkyboxController>(FindObjectsInactive.Include);
         if (existing != null)
             return;
 
@@ -439,7 +439,7 @@ public class DayNightSkyboxController : MonoBehaviour
             }
             else
             {
-                Light[] lights = FindObjectsByType<Light>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+                Light[] lights = FindObjectsByType<Light>(FindObjectsInactive.Exclude);
                 
                 // 1. Prioritize directional lights with "sun" in the name
                 for (int i = 0; i < lights.Length; i++)
@@ -473,7 +473,7 @@ public class DayNightSkyboxController : MonoBehaviour
         if (sunLight != null && Application.isPlaying && !_duplicateDirectionalLightsChecked)
         {
             _duplicateDirectionalLightsChecked = true;
-            Light[] lights = FindObjectsByType<Light>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            Light[] lights = FindObjectsByType<Light>(FindObjectsInactive.Exclude);
             for (int i = 0; i < lights.Length; i++)
             {
                 Light l = lights[i];
@@ -1001,8 +1001,7 @@ public class DayNightSkyboxController : MonoBehaviour
 
         // 1. SkinnedMeshRenderers
         SkinnedMeshRenderer[] smrs = FindObjectsByType<SkinnedMeshRenderer>(
-            includeInactive ? FindObjectsInactive.Include : FindObjectsInactive.Exclude,
-            FindObjectsSortMode.None);
+            includeInactive ? FindObjectsInactive.Include : FindObjectsInactive.Exclude);
         foreach (var smr in smrs)
         {
             if (smr != null && !smr.gameObject.isStatic)
@@ -1011,8 +1010,7 @@ public class DayNightSkyboxController : MonoBehaviour
 
         // 2. Renderers under Rigidbodies
         Rigidbody[] rbs = FindObjectsByType<Rigidbody>(
-            includeInactive ? FindObjectsInactive.Include : FindObjectsInactive.Exclude,
-            FindObjectsSortMode.None);
+            includeInactive ? FindObjectsInactive.Include : FindObjectsInactive.Exclude);
         foreach (var rb in rbs)
         {
             if (rb == null) continue;
@@ -1028,8 +1026,7 @@ public class DayNightSkyboxController : MonoBehaviour
 
         // 3. Renderers under Animators
         Animator[] anims = FindObjectsByType<Animator>(
-            includeInactive ? FindObjectsInactive.Include : FindObjectsInactive.Exclude,
-            FindObjectsSortMode.None);
+            includeInactive ? FindObjectsInactive.Include : FindObjectsInactive.Exclude);
         foreach (var anim in anims)
         {
             if (anim == null) continue;

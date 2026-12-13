@@ -645,7 +645,7 @@ namespace PillarsAbove
             sceneCamera.tag = "MainCamera";
             sceneCamera.transform.SetParent(cameraRoot);
 
-            foreach (var camera in FindObjectsOfType<Camera>())
+            foreach (var camera in FindObjectsByType<Camera>())
             {
                 if (camera == sceneCamera)
                 {
@@ -669,7 +669,7 @@ namespace PillarsAbove
             RenderSettings.fogStartDistance = 280f;
             RenderSettings.fogEndDistance = 1400f;
 
-            var existing = FindObjectOfType<Light>();
+            var existing = FindAnyObjectByType<Light>();
             if (existing == null)
             {
                 var lightObject = new GameObject("Sun");
@@ -700,7 +700,7 @@ namespace PillarsAbove
                 RenderSettings.skybox = skyboxTemplate;
             }
 
-            var dayNightController = FindObjectOfType<global::DayNightSkyboxController>();
+            var dayNightController = FindAnyObjectByType<global::DayNightSkyboxController>();
             if (dayNightController == null)
             {
                 var controllerObject = new GameObject("Day Night Skybox Controller");

@@ -107,7 +107,7 @@ namespace RenderingSystem
 
             _allLights.Clear();
             _previousSelectedLights.Clear();
-            Light[] lights = FindObjectsByType<Light>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            Light[] lights = FindObjectsByType<Light>(FindObjectsInactive.Exclude);
             foreach (var l in lights)
             {
                 // We only care about Point and Spot lights for distance culling. Directional light is global.

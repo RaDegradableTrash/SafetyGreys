@@ -40,7 +40,7 @@ namespace EnvironmentSystem
         {
             if (dayNightController == null)
             {
-                dayNightController = FindFirstObjectByType<DayNightSkyboxController>();
+                dayNightController = FindAnyObjectByType<DayNightSkyboxController>();
             }
 
             _hasAppliedNativeFog = false;

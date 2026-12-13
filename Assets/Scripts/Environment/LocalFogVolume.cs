@@ -49,7 +49,7 @@ namespace EnvironmentSystem
             _boxCollider.isTrigger = true;
             _mainCamera = Camera.main;
             _cameraTransform = _mainCamera != null ? _mainCamera.transform : null;
-            _fogManager = FindFirstObjectByType<AuraFogSystemManager>();
+            _fogManager = FindAnyObjectByType<AuraFogSystemManager>();
             RefreshDerivedSettings();
 
 #if AURA_2_PRESENT
@@ -219,7 +219,7 @@ namespace EnvironmentSystem
                 return null;
 
             _nextFogManagerLookupTime = now + 1f;
-            _fogManager = FindFirstObjectByType<AuraFogSystemManager>();
+            _fogManager = FindAnyObjectByType<AuraFogSystemManager>();
             return _fogManager;
         }
 
