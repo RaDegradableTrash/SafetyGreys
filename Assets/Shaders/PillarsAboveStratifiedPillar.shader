@@ -5,6 +5,11 @@ Shader "PillarsAbove/StratifiedPillar"
         _BottomColor ("Bottom Stone", Color) = (0.25, 0.26, 0.27, 1)
         _MiddleColor ("Middle Stone", Color) = (0.46, 0.40, 0.33, 1)
         _TopColor ("Top Stone", Color) = (0.64, 0.54, 0.40, 1)
+        _IslandPalette ("Island Palette", Float) = 0
+        _SandColor ("Shore Sand", Color) = (0.87, 0.73, 0.48, 1)
+        _GrassColor ("Plateau Grass", Color) = (0.39, 0.59, 0.32, 1)
+        _CliffColor ("Cliff Rock", Color) = (0.63, 0.43, 0.31, 1)
+        _IslandWaterHeight ("Island Sea Level", Float) = 0
         _GradientBottom ("Gradient Bottom Height", Float) = -24
         _GradientMiddle ("Gradient Middle Height", Float) = 46
         _GradientTop ("Gradient Top Height", Float) = 136
@@ -39,6 +44,9 @@ Shader "PillarsAbove/StratifiedPillar"
         fixed4 _BottomColor;
         fixed4 _MiddleColor;
         fixed4 _TopColor;
+        float _IslandPalette;
+        fixed4 _SandColor, _GrassColor, _CliffColor;
+        float _IslandWaterHeight;
         float _GradientBottom;
         float _GradientMiddle;
         float _GradientTop;
@@ -118,6 +126,16 @@ Shader "PillarsAbove/StratifiedPillar"
 
             fixed3 stoneColor = lerp(_BottomColor.rgb, _MiddleColor.rgb, lowerGradient);
             stoneColor = lerp(stoneColor, _TopColor.rgb, upperGradient);
+            if (_IslandPalette > 0.5)
+            {
+                float height = IN.worldPos.y - _IslandWaterHeight;
+                float topFace = smoothstep(0.55, 0.90, normalize(IN.worldNormal).y);
+                float land = smoothstep(1.6, 2.8, height);
+                fixed3 plateau = lerp(_SandColor.rgb, _GrassColor.rgb, land);
+                float strata = 0.94 + 0.06 * sin(height * 1.8);
+                fixed3 cliff = lerp(_SandColor.rgb * 0.88, _CliffColor.rgb * strata, land);
+                stoneColor = lerp(cliff, plateau, topFace);
+            }
 
             float wetness = 1.0 - smoothstep(
                 dynamicWaterY,
@@ -126,7 +144,7 @@ Shader "PillarsAbove/StratifiedPillar"
             stoneColor *= lerp(1.0, 0.82, wetness);
 
             o.Albedo = stoneColor;
-            o.Emission = 0.0;
+            o.Emission = stoneColor * (0.22 * saturate(_IslandPalette));
             o.Specular = lerp(_StoneSpecular.rgb, _WetSpecular.rgb, wetness);
             o.Smoothness = lerp(_DrySmoothness, _WetSmoothness, wetness);
             o.Occlusion = 1.0;

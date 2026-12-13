@@ -23,6 +23,13 @@ public static class IslandGenerationTester
                 throw new InvalidOperationException("The island needs a substantial stepped elevation range.");
             if (baseline.Any(point => point.y <= grid.WaterHeight))
                 throw new InvalidOperationException("An island column was generated below sea level.");
+            var levels = baseline.Select(point => Mathf.RoundToInt(point.y * 1000f)).Distinct().Count();
+            if (levels < 3 || levels > 4)
+                throw new InvalidOperationException($"Expected broad island shelves, got {levels} elevation levels.");
+            var incidence = grid.Quads.SelectMany(quad => new[] { quad.A, quad.B, quad.C, quad.D })
+                .GroupBy(vertex => vertex).Select(group => group.Count()).ToArray();
+            if (!incidence.Any(count => count == 3) || !incidence.Any(count => count > 4))
+                throw new InvalidOperationException("The original irregular grid junctions were replaced.");
             CheckPicking(baseline);
             CheckVisibleSurface();
 

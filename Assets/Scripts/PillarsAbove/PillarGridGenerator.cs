@@ -21,7 +21,7 @@ namespace PillarsAbove
 
         [Header("Boolean pillar")]
         [SerializeField] private Vector2 pillarCenter = new Vector2(Mathf.PI, 0f);
-        [Tooltip("Circle radius in the relaxed 2D lattice used to select every touched tile.")]
+        [Tooltip("Island footprint scale in the relaxed 2D lattice; terrace mode uses bays, headlands and an offshore islet.")]
         [SerializeField, Min(0.1f)] private float pillarRadius = 1.62f;
         [Tooltip("Approximate world-space radius after the selected tile footprint is scaled.")]
         [SerializeField, Min(0.1f)] private float pillarWorldRadius = 9f;
@@ -311,6 +311,7 @@ namespace PillarsAbove
         public bool IsInPillar(Vector2 quadCentroid)
         {
             var delta = ParameterDeltaFromPillarCenter(quadCentroid);
+            if (island.Terraces) return IslandCoastDistance(delta / pillarRadius, randomSeed) <= 0f;
             return delta.sqrMagnitude <= pillarRadius * pillarRadius;
         }
 
@@ -412,6 +413,21 @@ namespace PillarsAbove
 
         public bool IsQuadCoveredByPillar(Quad quad)
         {
+            if (island.Terraces)
+            {
+                // Select whole cells from the existing topology. Sampling edges
+                // conservatively keeps the visible coastline and collision in sync.
+                if (IsInPillar(quad.Centroid)) return true;
+                for (var corner = 0; corner < 4; corner++)
+                {
+                    var a = Vertices[quad.GetVertex(corner)];
+                    var b = Vertices[quad.GetVertex((corner + 1) % 4)];
+                    var delta = new Vector2(TownscaperGridTopology.ShortestThetaDelta(a.x, b.x), b.y - a.y);
+                    for (var sample = 0; sample < 4; sample++)
+                        if (IsInPillar(a + delta * (sample * 0.25f))) return true;
+                }
+                return false;
+            }
             var points = new Vector2[4];
             var centerInQuadSpace = new Vector2(
                 TownscaperGridTopology.ShortestThetaDelta(quad.Centroid.x, pillarCenter.x),
@@ -1798,6 +1814,8 @@ namespace PillarsAbove
             {
                 pillarMaterial = CreatePillarMaterial("Generated Pillar Grid", pillarColor);
             }
+            pillarMaterial.SetFloat("_IslandPalette", island.Terraces ? 1f : 0f);
+            pillarMaterial.SetFloat("_IslandWaterHeight", transform.TransformPoint(Vector3.up * waterHeight).y);
             pillarBuildingTilesObject = new GameObject("Covered-Tile Pillar BuildingTiles");
             pillarBuildingTilesObject.transform.SetParent(generatedRoot, false);
             BuildPillarSurfaceChunks();
@@ -7294,14 +7312,14 @@ namespace PillarsAbove
             {
                 if (!IsQuadCoveredByPillar(PillarQuads[quadIndex]))
                 {
-                    throw new InvalidOperationException("Pillar partition contains a tile not covered by the selection circle.");
+                    throw new InvalidOperationException("Pillar partition contains a tile outside the island footprint.");
                 }
             }
             for (var quadIndex = 0; quadIndex < waterQuads.Count; quadIndex++)
             {
                 if (IsQuadCoveredByPillar(waterQuads[quadIndex]))
                 {
-                    throw new InvalidOperationException("Water partition retained a tile covered by the selection circle.");
+                    throw new InvalidOperationException("Water partition retained a tile covered by the island footprint.");
                 }
             }
 
@@ -7782,9 +7800,19 @@ namespace PillarsAbove
             material.SetFloat("_GradientMiddle", Mathf.Lerp(PillarBottomHeight, PillarTopHeight, 0.48f));
             material.SetFloat("_GradientTop", PillarTopHeight);
             material.SetFloat("_DrySmoothness", 0.11f);
-            material.SetFloat("_WetSmoothness", 0.46f);
+            material.SetFloat("_WetSmoothness", island.Terraces ? 0.18f : 0.46f);
             material.SetFloat("_WetFadeDistance", 1.8f);
             material.SetFloat("_WaterEdgeSink", WaterGridGenerator.PillarWaterEdgeSink);
+            material.SetFloat("_IslandPalette", island.Terraces ? 1f : 0f);
+            material.SetColor("_SandColor", new Color(0.87f, 0.73f, 0.48f));
+            material.SetColor("_GrassColor", new Color(0.39f, 0.59f, 0.32f));
+            material.SetColor("_CliffColor", new Color(0.63f, 0.43f, 0.31f));
+            if (island.Terraces)
+            {
+                material.SetColor("_StoneSpecular", new Color(0.025f, 0.025f, 0.025f));
+                material.SetColor("_WetSpecular", new Color(0.06f, 0.07f, 0.07f));
+            }
+            material.SetFloat("_IslandWaterHeight", transform.TransformPoint(Vector3.up * waterHeight).y);
             material.SetFloat("_Cull", (float)UnityEngine.Rendering.CullMode.Off);
             return material;
         }
@@ -8004,20 +8032,47 @@ namespace PillarsAbove
             }
         }
 
+        private static Vector2 IslandLocalPoint(Vector2 offset, int seed)
+        {
+            var angle = StableSignedNoise(seed, 307) * Mathf.PI;
+            var c = Mathf.Cos(angle);
+            var s = Mathf.Sin(angle);
+            return new Vector2(c * offset.x - s * offset.y, s * offset.x + c * offset.y);
+        }
+
+        private static float IslandCoastDistance(Vector2 offset, int seed)
+        {
+            var p = IslandLocalPoint(offset, seed);
+            var theta = Mathf.Atan2(p.y, p.x);
+            var phase = StableSignedNoise(seed, 311) * Mathf.PI;
+            var radius = 0.86f + 0.10f * Mathf.Sin(3f * theta + phase) + 0.05f * Mathf.Sin(5f * theta - phase);
+            var mainland = new Vector2(p.x, p.y / 0.83f).magnitude - radius;
+            // An open cove cuts into one flank; a narrow headland extends the other.
+            var bay = (p - new Vector2(0.69f, -0.13f)).magnitude - 0.38f;
+            mainland = Mathf.Max(mainland, -bay);
+            var a = new Vector2(-0.52f, 0.18f);
+            var axis = new Vector2(-0.46f, 0.30f);
+            var along = Mathf.Clamp01(Vector2.Dot(p - a, axis) / axis.sqrMagnitude);
+            var headland = (p - a - axis * along).magnitude - 0.18f;
+            var islet = (p - new Vector2(1.20f, 0.53f)).magnitude - 0.18f;
+            return Mathf.Min(Mathf.Min(mainland, headland), islet);
+        }
+
         private static float SampleIslandElevation(Vector2 offset, int seed, IslandGenerationSettings settings)
         {
-            // Coherent distortion breaks radial symmetry without disconnected spikes.
-            offset += new Vector2(
-                Mathf.PerlinNoise(seed * 0.013f + 31f, offset.y * 1.1f + 47f) - 0.5f,
-                Mathf.PerlinNoise(offset.x * 1.1f + 83f, seed * 0.017f + 59f) - 0.5f) * 0.3f;
-            var interior = 1f - Mathf.Clamp01(offset.magnitude);
-            var falloff = Mathf.Pow(Mathf.Clamp01(interior / 0.72f), settings.Slope);
+            var p = IslandLocalPoint(offset, seed);
+            var inland = Mathf.Max(0f, -IslandCoastDistance(offset, seed));
+            var coast = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(inland / 0.28f));
             var phaseX = StableSignedNoise(seed, 67) * 180f + 200f;
             var phaseY = StableSignedNoise(seed, 149) * 180f + 200f;
-            var hills = Mathf.PerlinNoise(phaseX + offset.x * 1.6f, phaseY + offset.y * 1.6f);
-            var ridges = Mathf.PerlinNoise(phaseX + offset.x * 4.8f, phaseY + offset.y * 4.8f);
-            var noise = (hills - 0.5f) * 0.85f + (ridges - 0.5f) * 0.35f;
-            return 1.1f + settings.Relief * Mathf.Clamp01(falloff + noise * settings.Roughness * Mathf.Sqrt(interior));
+            var west = new Vector2((p.x + 0.24f) / 0.66f, (p.y - 0.12f) / 0.48f).sqrMagnitude;
+            var east = new Vector2((p.x - 0.29f) / 0.39f, (p.y - 0.25f) / 0.32f).sqrMagnitude;
+            var uplands = Mathf.Max(Mathf.Exp(-west), Mathf.Exp(-east) * 0.85f);
+            var noise = (Mathf.PerlinNoise(phaseX + p.x * 2f, phaseY + p.y * 2f) - 0.5f) * settings.Roughness * 0.28f;
+            var elevation = Mathf.Pow(Mathf.Clamp01(uplands + noise), settings.Slope) * coast;
+            // Broad shelves instead of a new narrow contour at every cell height.
+            var tier = Mathf.Min(3, Mathf.FloorToInt(elevation * 4f));
+            return 0.8f + settings.Relief * tier / 4f;
         }
 
         private Mesh BuildTerraceGridLines(float lineWidth, string meshName, bool onlyAboveWater)
@@ -8061,8 +8116,9 @@ namespace PillarsAbove
             var before = Gizmos.matrix;
             Gizmos.matrix = transform.localToWorldMatrix;
             var settings = island.Normalized();
-            const int radiusInSamples = 13;
-            var step = pillarWorldRadius / radiusInSamples;
+            const int radiusInSamples = 18;
+            const float samplesPerRadius = 13f;
+            var step = pillarWorldRadius / samplesPerRadius;
 
             Gizmos.color = new Color(0.15f, 0.39f, 0.49f, 0.34f);
             Gizmos.DrawCube(new Vector3(0f, waterHeight - 0.07f, 0f),
@@ -8070,8 +8126,8 @@ namespace PillarsAbove
             for (var x = -radiusInSamples; x <= radiusInSamples; x++)
             for (var z = -radiusInSamples; z <= radiusInSamples; z++)
             {
-                var offset = new Vector2(x, z) / radiusInSamples;
-                if (offset.sqrMagnitude > 1f) continue;
+                var offset = new Vector2(x, z) / samplesPerRadius;
+                if (IslandCoastDistance(offset, randomSeed) > 0f) continue;
                 var height = Mathf.Ceil(SampleIslandElevation(offset, randomSeed, settings));
                 Gizmos.color = Color.Lerp(new Color(0.43f, 0.34f, 0.26f),
                     new Color(0.36f, 0.51f, 0.34f), Mathf.InverseLerp(1f, settings.Relief, height));
