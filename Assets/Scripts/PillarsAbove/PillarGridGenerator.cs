@@ -7805,9 +7805,9 @@ namespace PillarsAbove
             material.SetFloat("_WetFadeDistance", 1.8f);
             material.SetFloat("_WaterEdgeSink", WaterGridGenerator.PillarWaterEdgeSink);
             material.SetFloat("_IslandPalette", island.Terraces ? 1f : 0f);
-            material.SetColor("_SandColor", new Color(0.88f, 0.78f, 0.55f));
-            material.SetColor("_GrassColor", new Color(0.55f, 0.65f, 0.39f));
-            material.SetColor("_CliffColor", new Color(0.72f, 0.57f, 0.40f));
+            material.SetColor("_SandColor", new Color(0.82f, 0.78f, 0.69f));
+            material.SetColor("_GrassColor", new Color(0.59f, 0.63f, 0.52f));
+            material.SetColor("_CliffColor", new Color(0.64f, 0.58f, 0.51f));
             if (island.Terraces)
             {
                 material.SetColor("_StoneSpecular", new Color(0.025f, 0.025f, 0.025f));
