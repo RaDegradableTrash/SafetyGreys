@@ -950,6 +950,7 @@ namespace PillarsAbove.BuildingTiles
                     joint = GetVertexJoint(vertex, catalog);
                     joints.Add(vertex, joint);
                 }
+                if (joint != null && joint.Participants != null && !joint.Participants.Contains(cellKey)) joint = null;
                 if (joint != null)
                 {
                     if (joint.Owner == cellKey)
@@ -963,7 +964,8 @@ namespace PillarsAbove.BuildingTiles
                     }
                     continue;
                 }
-                if (cornerPrefab != null && TryGetInsideCorner(record.WorldCorners[octant], out var corner))
+                if (cornerPrefab != null && TryGetInsideCorner(record.WorldCorners[octant], out var corner) &&
+                    (cellKey == corner.AnchorKey || cellKey == corner.ArmAKey || cellKey == corner.ArmBKey))
                 {
                     if (corner.AnchorKey == cellKey)
                     {

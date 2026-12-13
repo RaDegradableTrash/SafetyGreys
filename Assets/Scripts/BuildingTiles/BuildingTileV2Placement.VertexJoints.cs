@@ -20,6 +20,7 @@ namespace PillarsAbove.BuildingTiles
         private sealed class VertexJoint
         {
             public string Owner;
+            public HashSet<string> Participants;
             public int Mask;
             public VertexJointRule Rule;
             public Vector3[] Points;
@@ -86,10 +87,37 @@ namespace PillarsAbove.BuildingTiles
             var radial = GetRadialCap(vertex, participants);
             if (radial != null || participants.Count < 4) return radial;
             if (vertexJointRules.Count == 0) return null;
-            var cubical = participants.Count <= 7 ? GetCubicalVertexJoint(vertex, participants) : null;
-            return cubical ?? GetThreeFaceRecess(vertex, participants);
+            List<string> connected = null;
+            foreach (var key in participants)
+            {
+                var component = VertexComponent(vertex, key);
+                if (connected == null || component.Count > connected.Count) connected = component;
+            }
+            var cubical = connected.Count <= 7 ? GetCubicalVertexJoint(vertex, connected) : null;
+            var result = cubical ?? GetThreeFaceRecess(vertex, connected);
+            if (result != null) result.Participants = new HashSet<string>(connected);
+            return result;
         }
 
+        private static List<string> VertexComponent(Vector3Int vertex, string start)
+        {
+            var result = new List<string>();
+            var visited = new HashSet<string> { start };
+            var pending = new Queue<string>(); pending.Enqueue(start);
+            while (pending.Count > 0)
+            {
+                var key = pending.Dequeue(); result.Add(key);
+                var record = cells[key]; var corner = FindCorner(record.WorldCorners, vertex);
+                if (corner < 0) continue;
+                for (var axis=0;axis<3;axis++)
+                {
+                    var face=ExteriorFaceIndex[axis,(int)OctantUVW[corner][axis]];
+                    if (!cellFaceCells.TryGetValue(FaceKey(record.WorldCorners,face),out var owners)) continue;
+                    foreach(var owner in owners) if(visited.Add(owner)) pending.Enqueue(owner);
+                }
+            }
+            return result;
+        }
         private static VertexJoint GetCubicalVertexJoint(Vector3Int vertex, List<string> participants)
         {
             var root = cells[participants[0]];

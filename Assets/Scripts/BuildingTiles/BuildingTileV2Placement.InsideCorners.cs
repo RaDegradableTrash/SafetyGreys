@@ -39,9 +39,10 @@ namespace PillarsAbove.BuildingTiles
         {
             cap = null;
             var vertex = VertexKey(point);
-            if (!cellVertexCells.TryGetValue(vertex, out var touching) || touching.Count != 3) return false;
+            if (!cellVertexCells.TryGetValue(vertex, out var touching) || touching.Count < 3) return false;
             foreach (var key in touching)
             {
+                if (VertexComponent(vertex, key).Count != 3) continue;
                 var cell = cells[key];
                 var octant = FindCorner(cell.WorldCorners, vertex);
                 if (octant < 0) continue;

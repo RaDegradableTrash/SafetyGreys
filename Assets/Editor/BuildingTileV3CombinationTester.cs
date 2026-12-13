@@ -141,9 +141,19 @@ public static class BuildingTileV3CombinationTester
         }
     }
 
+    private static bool exhaustiveJoints;
+    private static readonly List<int> failingJointMasks = new List<int>();
+    public static void RunExhaustiveJointAudit()
+    {
+        exhaustiveJoints=true;failingJointMasks.Clear();
+        try { ValidateVertexJointShells(); }
+        finally { exhaustiveJoints=false; }
+        if(failingJointMasks.Count>0) throw new InvalidOperationException("Unclosed joint masks: " + string.Join(",",failingJointMasks.Select(mask=>mask.ToString("X2"))));
+        Debug.Log("All 254 joint occupancy patterns are closed before/after removal and refill.");
+    }
     private static void ValidateVertexJointShells()
     {
-        foreach (var mask in new[] { 0x17, 0x1B, 0x1D, 0x1F, 0x3D, 0x3F, 0x6F, 0x7E, 0x7F })
+        foreach (var mask in exhaustiveJoints ? Enumerable.Range(1,254) : new[] { 0x17, 0x1B, 0x1D, 0x1F, 0x3D, 0x3F, 0x6F, 0x7E, 0x7F })
         {
             BuildingTileV2Placement.ClearPlacementState();
             var root = new GameObject("Skewed multi-cell joint " + mask);
@@ -156,6 +166,13 @@ public static class BuildingTileV3CombinationTester
                     if ((mask & (1 << bit)) != 0) Place(bit);
                 }
                 Verify(mask);
+                if (exhaustiveJoints)
+                {
+                    var bit = Enumerable.Range(0,8).First(b => (mask & (1<<b)) != 0);
+                    BuildingTileV2Placement.RemoveCell(bit.ToString()); occupants.Remove(bit);
+                    Verify(mask & ~(1<<bit));
+                    Place(bit); Verify(mask);
+                }
                 if (mask == 0x7F)
                 {
                     BuildingTileV2Placement.RemoveCell("6");
@@ -190,6 +207,12 @@ public static class BuildingTileV3CombinationTester
                     modeledJoint |= cell.Cast<Transform>().Any(child =>
                         child.GetComponent<BuildingTileDefinition>()?.PlacementVertexMask > 0);
                     AccumulateSurfaceEdges(cell, edges, vertices);
+                }
+                if(exhaustiveJoints)
+                {
+                    var defects=CountOpenVertexJointEdges(edges);
+                    if(defects!=0) { failingJointMasks.Add(expected); Debug.Log($"JOINT DEFECT {expected:X2}: {defects} boundary/nonmanifold edges"); }
+                    return;
                 }
                 if (!modeledJoint || CountOpenVertexJointEdges(edges) != 0)
                 {
@@ -362,6 +385,32 @@ public static class BuildingTileV3CombinationTester
             UnityEngine.Object.DestroyImmediate(host);
             BuildingTileV2Placement.ClearPlacementState();
         }
+    }
+    public static void RunPlacementOrderAudit()
+    {
+        string reference=null;
+        for(var reverse=0;reverse<2;reverse++)
+        {
+            BuildingTileV2Placement.ClearPlacementState();
+            var host=new GameObject("Placement order audit");
+            try
+            {
+                var grid=host.AddComponent<PillarGridGenerator>();grid.Generate();
+                var quads=grid.Quads.Select((q,i)=>(q,i)).Where(x=>!grid.PillarQuads.Contains(x.q))
+                    .OrderBy(x=>(grid.MapWaterVertex(x.q.Centroid)-Vector3.forward*12).sqrMagnitude).Take(18).Select(x=>x.i).ToArray();
+                var band=Enumerable.Range(0,grid.EditorTestVerticalBandCount).First(b=>grid.EditorTestTryBuildUnifiedCellCorners(quads[0],0,0,b,out var c)&&c[0].y>=grid.WaterHeight);
+                var sequence=Enumerable.Range(0,27).ToArray();if(reverse!=0)Array.Reverse(sequence);
+                foreach(var index in sequence) grid.EditorTestPlaceUnifiedCellByIdentity(quads[index%18],0,0,band+index/18,Vector3.up,out _,out _);
+                grid.EditorTestRebuildBuildingVisualBatch();
+                var points=host.GetComponentsInChildren<MeshFilter>().Where(f=>f.name.StartsWith("Building batch - "))
+                    .SelectMany(f=>f.sharedMesh.vertices.Select(v=>Vector3Int.RoundToInt(f.transform.TransformPoint(v)*10000))).OrderBy(v=>v.x).ThenBy(v=>v.y).ThenBy(v=>v.z);
+                var signature=string.Join(";",points.Select(v=>v.ToString()));
+                if(reference==null)reference=signature;
+                else if(reference!=signature)throw new InvalidOperationException("Identical occupied cells produced different geometry when placed in reverse order.");
+            }
+            finally{UnityEngine.Object.DestroyImmediate(host);BuildingTileV2Placement.ClearPlacementState();}
+        }
+        Debug.Log("Placement order audit passed: forward/reverse native grid geometry is identical.");
     }
     private static int CountOpenVertexJointEdges(Dictionary<(Vector3Int, Vector3Int), int> edges)
     {
