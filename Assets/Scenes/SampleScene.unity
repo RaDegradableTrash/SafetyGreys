@@ -3133,9 +3133,6 @@ GameObject:
   m_Component:
   - component: {fileID: 8800100100100100102}
   - component: {fileID: 8800100100100100103}
-  - component: {fileID: 8800100100100100104}
-  - component: {fileID: 8800100100100100105}
-  - component: {fileID: 8800100100100100106}
   m_Layer: 0
   m_Name: Boolean Townscaper Grid
   m_TagString: Untagged
@@ -3168,47 +3165,6 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 0f83f3476937476d9bab624aa50b8b32, type: 3}
-  m_Name:
-  m_EditorClassIdentifier:
-  island:
-    Terraces: 1
-    Relief: 9
-    Slope: 1.15
-    Roughness: 0.5
---- !u!114 &8800100100100100104
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 8800100100100100101}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 854ebb10974c4f4c9c99d762db9b77c1, type: 3}
-  m_Name:
-  m_EditorClassIdentifier:
---- !u!114 &8800100100100100105
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 8800100100100100101}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: ec7d7ede927d473985cb9748b894e1f7, type: 3}
-  m_Name:
-  m_EditorClassIdentifier:
---- !u!114 &8800100100100100106
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 8800100100100100101}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: eebc46808f9b464dabb56b62810276eb, type: 3}
   m_Name:
   m_EditorClassIdentifier:
 --- !u!33 &8852704531547489558

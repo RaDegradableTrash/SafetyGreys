@@ -47,7 +47,6 @@ namespace PillarsAbove
         [SerializeField] private Vector2 verticalRange = new Vector2(-8f, 18f);
 
         private bool gestureActive;
-        private IslandDebugPanel islandSettings;
 #if UNITY_EDITOR_OSX || UNITY_STANDALONE_OSX
         private CGPoint savedCursorPosition;
         private bool hasSavedCursorPosition;
@@ -68,29 +67,8 @@ namespace PillarsAbove
             UpdateCameraTransform();
         }
 
-        public void FrameIsland(Vector3 origin, float waterLevel, float radius)
-        {
-            FrameColony(origin + Vector3.up * (waterLevel + 3f), radius * 3.7f);
-        }
-
-        internal void FrameColony(Vector3 focus, float distance)
-        {
-            targetHorizontal = new Vector2(focus.x, focus.z);
-            targetHeight = Mathf.Clamp(focus.y, verticalRange.x, verticalRange.y);
-            orbitPitch = 39f;
-            orbitDistance = Mathf.Clamp(distance, minimumDistance, maximumDistance);
-            islandSettings = FindFirstObjectByType<IslandDebugPanel>();
-            UpdateCameraTransform();
-        }
-
         private void HandleInput()
         {
-            if (islandSettings != null && islandSettings.BlocksPointer)
-            {
-                SetGestureCursor(false);
-                return;
-            }
-
             var panGesture = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
             var rotateGesture = Input.GetMouseButton(2) && !panGesture;
             var active = rotateGesture || panGesture;

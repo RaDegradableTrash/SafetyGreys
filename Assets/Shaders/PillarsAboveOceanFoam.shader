@@ -26,7 +26,6 @@ Shader "PillarsAbove/OceanFoam"
         _NormalStrength ("Interactive Ripple Normal Strength", Range(0, 8)) = 1
         _WaterUvMin ("Water UV World Min", Vector) = (0, 0, 0, 0)
         _WaterUvSize ("Water UV World Size", Vector) = (1, 1, 0, 0)
-        [HideInInspector] _CitySurgeFront ("City Surge Front", Vector) = (0, 1, 0, 0)
         _ShoreSegmentCount ("Shore Segment Count", Float) = 0
         _ShoreCenterRadius ("Shore Center Radius", Vector) = (0, 0, 9, 0)
 
@@ -101,7 +100,6 @@ Shader "PillarsAbove/OceanFoam"
             float _NormalStrength;
             float4 _WaterUvMin;
             float4 _WaterUvSize;
-            float4 _CitySurgeFront;
             float _ShoreSegmentCount;
             float4 _ShoreCenterRadius;
             float4 _ShoreSegments[128];
@@ -324,12 +322,6 @@ Shader "PillarsAbove/OceanFoam"
                 float3 worldNormal;
                 float crestEnergy;
                 float3 worldPosition = OceanPosition(baseWorldPosition, worldNormal, crestEnergy);
-                float surgeDistance = _CitySurgeFront.x - baseWorldPosition.x * _CitySurgeFront.y;
-                float surgeRamp = saturate(surgeDistance / 2.2);
-                worldPosition.y += _CitySurgeFront.z * smoothstep(0.0, 1.0, surgeRamp);
-                float surgeSlope = _CitySurgeFront.z * (6.0 / 2.2) * surgeRamp * (1.0 - surgeRamp);
-                worldNormal = normalize(worldNormal + float3(surgeSlope * _CitySurgeFront.y, 0.0, 0.0));
-                crestEnergy += saturate(surgeSlope * 0.5) * 0.82;
                 float2 texel = _SimulationTex_TexelSize.xy;
                 float2 rippleUv = WaterWorldUv(baseWorldPosition);
                 float ripple = tex2Dlod(_SimulationTex, float4(rippleUv, 0.0, 0.0)).r;
@@ -476,11 +468,6 @@ Shader "PillarsAbove/OceanFoam"
                     shoreRipple = shoreProximity * (0.18 + shoreBreakup * 0.42) + shoreBloomRings * 0.46;
                 }
 
-                float surgeDistance = _CitySurgeFront.x - i.worldPosition.x * _CitySurgeFront.y;
-                float surgeAtShore = saturate(_CitySurgeFront.z) * smoothstep(0.0, 2.2, surgeDistance);
-                float floodedEdge = (1.0 - smoothstep(0.04, 0.85, waterDepth)) * surgeAtShore;
-                shoreFoam = max(shoreFoam * (1.0 - surgeAtShore * 0.72), floodedEdge * brokenPattern);
-                shoreBloomRings *= 1.0 - surgeAtShore * 0.72;
                 float foam = saturate(max(max(crestFoam, shoreFoam), shoreBloomRings));
                 foam *= lerp(0.18, 1.0, smoothstep(0.18, 0.52, foamNoise + foamDetail * 0.28));
                 waterColor = lerp(waterColor, _ShoreRippleColor.rgb, shoreRipple * 0.32);

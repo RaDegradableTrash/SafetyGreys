@@ -2,9 +2,6 @@ Shader "PillarsAbove/StratifiedPillar"
 {
     Properties
     {
-        _TerrainAtlas ("Rock and Moss Atlas", 2D) = "white" {}
-        _TexturedIsland ("Textured Island", Float) = 0
-        [HideInInspector] _CitySurgeFront ("City Surge Front", Vector) = (0, 1, 0, 0)
         _BottomColor ("Bottom Stone", Color) = (0.25, 0.26, 0.27, 1)
         _MiddleColor ("Middle Stone", Color) = (0.46, 0.40, 0.33, 1)
         _TopColor ("Top Stone", Color) = (0.64, 0.54, 0.40, 1)
@@ -38,11 +35,7 @@ Shader "PillarsAbove/StratifiedPillar"
         CGPROGRAM
         #pragma surface surf StandardSpecular fullforwardshadows addshadow
         #pragma target 3.0
-        #include "MushroomAtlas.cginc"
 
-        sampler2D _TerrainAtlas;
-        float _TexturedIsland;
-        float4 _CitySurgeFront;
         fixed4 _BottomColor;
         fixed4 _MiddleColor;
         fixed4 _TopColor;
@@ -103,8 +96,6 @@ Shader "PillarsAbove/StratifiedPillar"
             waterY += (sin(radialPhaseA) * 0.72 + sin(radialPhaseB) * 0.28)
                 * _WaveAmplitude * 0.20 * radialEnvelope;
             waterY += tex2D(_SimulationTex, WaterWorldUv(worldPosition)).r * _Displacement;
-            float surgeDistance = _CitySurgeFront.x - worldPosition.x * _CitySurgeFront.y;
-            waterY += _CitySurgeFront.z * smoothstep(0.0, 2.2, surgeDistance);
             return waterY;
         }
 
@@ -127,19 +118,6 @@ Shader "PillarsAbove/StratifiedPillar"
 
             fixed3 stoneColor = lerp(_BottomColor.rgb, _MiddleColor.rgb, lowerGradient);
             stoneColor = lerp(stoneColor, _TopColor.rgb, upperGradient);
-            UNITY_BRANCH
-            if (_TexturedIsland > 0.5)
-            {
-                float3 normal = normalize(IN.worldNormal);
-                fixed3 shale = SampleMushroomTriplanar(_TerrainAtlas, IN.worldPos * 0.48, normal, float2(3, 1));
-                fixed3 moss = SampleMushroomPatch(_TerrainAtlas, IN.worldPos.xz * 0.42, float2(1, 0));
-                float aboveTide = smoothstep(0.65, 2.5, IN.worldPos.y - _WaterLevel);
-                float soil = smoothstep(0.58, 0.94, normal.y) * aboveTide;
-                float bands = 0.88 + 0.12 * sin(IN.worldPos.y * 10.7 + 0.38 * sin(IN.worldPos.x * 2.1));
-                fixed3 rockColor = lerp(stoneColor, shale * bands, 0.64);
-                fixed3 meadowColor = moss * fixed3(0.7, 0.94, 0.61);
-                stoneColor = lerp(rockColor, meadowColor, soil * 0.86);
-            }
 
             float wetness = 1.0 - smoothstep(
                 dynamicWaterY,
