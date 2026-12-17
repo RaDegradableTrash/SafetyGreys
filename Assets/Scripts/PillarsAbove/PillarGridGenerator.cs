@@ -24,7 +24,11 @@ namespace PillarsAbove
         [Tooltip("Island footprint scale in the relaxed 2D lattice; terrace mode uses bays, headlands and an offshore islet.")]
         [SerializeField, Min(0.1f)] private float pillarRadius = 1.62f;
         [Tooltip("Approximate world-space radius after the selected tile footprint is scaled.")]
-        [SerializeField, Min(0.1f)] private float pillarWorldRadius = 9f;
+        [UnityEngine.Serialization.FormerlySerializedAs("pillarWorldRadius")]
+        [SerializeField, Min(0.1f)] private float baseIslandRadius = 9f;
+        [SerializeField, Min(0.1f)] private float islandHorizontalScale = 3f;
+        [SerializeField, Min(0.1f)] private float islandVerticalScale = 2.4f;
+        private float pillarWorldRadius => baseIslandRadius * islandHorizontalScale;
         [SerializeField, Min(0.1f)] private float pillarHeight = 6f;
         [SerializeField, Min(1f)] private float pillarHeightMultiplier = 10f;
         [SerializeField] private float waterHeight = -3f;
@@ -376,7 +380,7 @@ namespace PillarsAbove
                 (parameter.y - pillarCenter.y) * scale));
         }
 
-        private float EffectivePillarHeight => pillarHeight * pillarHeightMultiplier;
+        private float EffectivePillarHeight => pillarHeight * pillarHeightMultiplier * islandVerticalScale;
         private float PillarOriginalCenterHeight => waterHeight + pillarHeight * 0.5f;
         private float PillarBottomHeight => PillarOriginalCenterHeight - EffectivePillarHeight * 0.5f;
         private float PillarTopHeight => PillarOriginalCenterHeight + EffectivePillarHeight * 0.5f;
@@ -1816,7 +1820,8 @@ namespace PillarsAbove
             }
             pillarMaterial.SetFloat("_IslandPalette", island.Terraces ? 1f : 0f);
             pillarMaterial.SetFloat("_IslandWaterHeight", transform.TransformPoint(Vector3.up * waterHeight).y);
-            pillarMaterial.SetFloat("_IslandRelief", island.Normalized().Relief * transform.TransformVector(Vector3.up).magnitude);
+            pillarMaterial.SetFloat("_IslandRelief", island.Normalized().Relief * islandVerticalScale * transform.TransformVector(Vector3.up).magnitude);
+            pillarMaterial.SetFloat("_IslandHeightScale", islandVerticalScale);
             pillarBuildingTilesObject = new GameObject("Covered-Tile Pillar BuildingTiles");
             pillarBuildingTilesObject.transform.SetParent(generatedRoot, false);
             BuildPillarSurfaceChunks();
@@ -1882,7 +1887,7 @@ namespace PillarsAbove
 
         private bool IsSolidPillarCell(int quadIndex, int band)
         {
-            return quadIndex >= 0 && band >= 0 && band < PillarColumnTop(quadIndex) &&
+            return quadIndex >= 0 && band >= PillarColumnBottom(quadIndex) && band < PillarColumnTop(quadIndex) &&
                 !removedPillarBuildingTileCells.Contains(new Vector2Int(quadIndex, band));
         }
 
@@ -1892,13 +1897,14 @@ namespace PillarsAbove
             for (var quad = 0; quad < PillarQuads.Count; quad++)
             {
                 var top = PillarColumnTop(quad);
-                for (var band = 0; band < top; band++)
+                for (var band = PillarColumnBottom(quad); band < top; band++)
                 {
+                    if (band == PillarColumnBottom(quad)) AddPillarColliderFace(quad, band, 0);
                     if (band == top - 1) AddPillarColliderFace(quad, band, 1);
                     for (var edge = 0; edge < 4; edge++)
                     {
                         var neighbor = pillarNeighbors[quad, edge];
-                        if (neighbor < 0 || band >= PillarColumnTop(neighbor))
+                        if (!IsSolidPillarCell(neighbor, band))
                             AddPillarColliderFace(quad, band, edge + 2);
                     }
                 }
@@ -2108,7 +2114,7 @@ namespace PillarsAbove
             for (var quadIndex = 0; quadIndex < PillarQuads.Count; quadIndex++)
             {
                 var quad = PillarQuads[quadIndex];
-                for (var band = 0; band < PillarColumnTop(quadIndex); band++)
+                for (var band = PillarColumnBottom(quadIndex); band < PillarColumnTop(quadIndex); band++)
                 {
                     var key = BuildPillarSolidCellKey(quadIndex, band);
                     var corners = BuildPillarSolidCellCorners(quad, band);
@@ -7993,6 +7999,7 @@ namespace PillarsAbove
             Roughness = 0.5f
         };
         private int[] pillarColumnTops;
+        private int[] pillarColumnBottoms;
 
         public int IslandSeed => randomSeed;
         public IslandGenerationSettings IslandSettings => island;
@@ -8013,25 +8020,36 @@ namespace PillarsAbove
         }
 
         private int PillarColumnTop(int quad) => pillarColumnTops == null ? pillarVerticalBands : pillarColumnTops[quad];
+        private int PillarColumnBottom(int quad) => pillarColumnBottoms == null ? 0 : pillarColumnBottoms[quad];
 
         private void IndexIslandColumns()
         {
             if (!island.Terraces)
             {
                 pillarColumnTops = null;
+                pillarColumnBottoms = null;
                 return;
             }
 
             var settings = island.Normalized();
             pillarColumnTops = new int[PillarQuads.Count];
+            pillarColumnBottoms = new int[PillarQuads.Count];
             var waterBand = GetWaterAdjacentBandIndex();
             for (var index = 0; index < PillarQuads.Count; index++)
             {
                 var offset = ParameterDeltaFromPillarCenter(PillarQuads[index].Centroid) / pillarRadius;
-                var height = waterHeight + SampleIslandElevation(offset, randomSeed, settings);
+                var elevation = SampleIslandElevation(offset, randomSeed, settings) * islandVerticalScale;
+                var height = waterHeight + elevation;
                 var fraction = Mathf.InverseLerp(PillarBottomHeight, PillarTopHeight, height);
                 pillarColumnTops[index] = Mathf.Clamp(
                     Mathf.CeilToInt(fraction * pillarVerticalBands), waterBand + 2, pillarVerticalBands);
+                var underside = SampleIslandUnderside(offset, randomSeed, elevation);
+                if (underside > 0f)
+                {
+                    var bottomFraction = Mathf.InverseLerp(PillarBottomHeight, PillarTopHeight, waterHeight + underside);
+                    pillarColumnBottoms[index] = Mathf.Clamp(Mathf.FloorToInt(bottomFraction * pillarVerticalBands),
+                        waterBand + 1, pillarColumnTops[index] - 1);
+                }
             }
         }
 
@@ -8103,11 +8121,40 @@ namespace PillarsAbove
                 var plateau = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.55f, 1.05f, local.magnitude));
                 uplands = Mathf.Max(uplands, plateau * (0.68f - i * 0.10f));
             }
-            var noise = (Mathf.PerlinNoise(phaseX + p.x * 2f, phaseY + p.y * 2f) - 0.5f) * settings.Roughness * 0.28f;
+            var noise = ContourNoise(p, seed) * settings.Roughness * 0.32f;
             var elevation = Mathf.Pow(Mathf.Clamp01(uplands + noise), settings.Slope) * coast;
             // Broad shelves instead of a new narrow contour at every cell height.
             var tier = Mathf.Min(3, Mathf.FloorToInt(elevation * 4f));
             return 0.8f + settings.Relief * tier / 4f;
+        }
+
+        // Broad domain-warped drift, secondary lobes, then fine contour variation.
+        private static float ContourNoise(Vector2 p, int seed)
+        {
+            var phase = new Vector2(StableSignedNoise(seed, 503) * 80f + 100f,
+                StableSignedNoise(seed, 509) * 80f + 100f);
+            var warp = new Vector2(Mathf.PerlinNoise(phase.x + p.x, phase.y + p.y),
+                Mathf.PerlinNoise(phase.x + p.x + 29f, phase.y + p.y + 17f)) - Vector2.one * 0.5f;
+            p += warp * 0.24f;
+            return (Mathf.PerlinNoise(phase.x + p.x * 1.4f, phase.y + p.y * 1.4f) - 0.5f) * 0.65f +
+                (Mathf.PerlinNoise(phase.x + p.x * 3.2f, phase.y + p.y * 3.2f) - 0.5f) * 0.25f +
+                (Mathf.PerlinNoise(phase.x + p.x * 7f, phase.y + p.y * 7f) - 0.5f) * 0.10f;
+        }
+
+        // Independent underside contours permit wide caps on narrow supports.
+        private static float SampleIslandUnderside(Vector2 offset, int seed, float elevation)
+        {
+            var p = IslandLocalPoint(offset, seed);
+            var radial = (p / 0.58f).magnitude;
+            foreach (var part in ArchipelagoIslands)
+            {
+                var q = new Vector2((p.x - part.x) / part.z, (p.y - part.y) / part.w);
+                radial = Mathf.Min(radial, q.magnitude);
+            }
+            var pedestal = 0.48f + ContourNoise(p, seed + 917) * 0.28f;
+            if (radial <= pedestal) return 0f;
+            var overhang = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(pedestal, 1.05f, radial));
+            return elevation * Mathf.Lerp(0.22f, 0.62f, overhang);
         }
 
         private Mesh BuildTerraceGridLines(float lineWidth, string meshName, bool onlyAboveWater)

@@ -30,10 +30,10 @@ namespace PillarsAbove
 
         [Header("Orbit")]
         [SerializeField] private Vector2 targetHorizontal = Vector2.zero;
-        [SerializeField] private float targetHeight;
+        [SerializeField] private float targetHeight = 6f;
         [SerializeField] private float orbitYaw = 42f;
         [SerializeField] private float orbitPitch = 18f;
-        [SerializeField, Min(0.1f)] private float orbitDistance = 22f;
+        [SerializeField, Min(0.1f)] private float orbitDistance = 96f;
 
         [Header("Input")]
         [SerializeField, Min(0f)] private float orbitSpeed = 13.5f;
@@ -43,8 +43,8 @@ namespace PillarsAbove
         [SerializeField, Min(0f)] private float zoomSpeed = 1.5f;
         [SerializeField] private Vector2 pitchRange = new Vector2(4f, 74f);
         [SerializeField, Min(0.1f)] private float minimumDistance = 7f;
-        [SerializeField, Min(0.1f)] private float maximumDistance = 50f;
-        [SerializeField] private Vector2 verticalRange = new Vector2(-8f, 18f);
+        [SerializeField, Min(0.1f)] private float maximumDistance = 180f;
+        [SerializeField] private Vector2 verticalRange = new Vector2(-15f, 65f);
 
         private bool gestureActive;
         private Vector3 lastMousePosition;
