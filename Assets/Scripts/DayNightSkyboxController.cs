@@ -15,10 +15,10 @@ public class DayNightSkyboxController : MonoBehaviour
 
     [Header("Cycle")]
     [Min(10f)] public float dayLengthSeconds = 200f;
-    [Range(0f, 1f)] public float timeOfDay = 0.23f;
+    [Range(0f, 1f)] public float timeOfDay = 0.36f;
     public bool autoAdvance = true;
     public bool useUnscaledTime = false;
-    [Range(0f, 360f)] public float sunAzimuth = 165f;
+    [Range(0f, 360f)] public float sunAzimuth = 318f;
 
     public Material skyboxTemplate;
 
@@ -852,6 +852,8 @@ public class DayNightSkyboxController : MonoBehaviour
 
         if (controlAmbient)
         {
+            float ambientDaylight = softIslandLighting
+                ? Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-0.10f, 0.35f, sunElevation)) : daylight;
             if (useTrilightAmbient)
             {
                 RenderSettings.ambientMode = AmbientMode.Trilight;
@@ -860,13 +862,13 @@ public class DayNightSkyboxController : MonoBehaviour
                 Color groundColor = Color.Lerp(nightAmbientGround, dayAmbientGround, daylight);
                 if (softIslandLighting)
                 {
-                    skyColor = Color.Lerp(nightAmbientSky, new Color(0.76f, 0.81f, 0.84f), daylight);
-                    equatorColor = Color.Lerp(nightAmbientEquator, new Color(0.63f, 0.67f, 0.70f), daylight);
-                    groundColor = Color.Lerp(nightAmbientGround, new Color(0.43f, 0.46f, 0.47f), daylight);
+                    skyColor = Color.Lerp(nightAmbientSky, new Color(0.76f, 0.81f, 0.84f), ambientDaylight);
+                    equatorColor = Color.Lerp(nightAmbientEquator, new Color(0.63f, 0.67f, 0.70f), ambientDaylight);
+                    groundColor = Color.Lerp(nightAmbientGround, new Color(0.43f, 0.46f, 0.47f), ambientDaylight);
                 }
 
                 // Dynamically tint shadows to rich cyan/blue under heavy cloud cover
-                if (cloudCoverageFactor > 0.01f)
+                if (cloudCoverageFactor > 0.01f && !softIslandLighting)
                 {
                     Color coolBlue = new Color(0.48f, 0.58f, 0.72f, 1.0f);
                     skyColor = Color.Lerp(skyColor, coolBlue * skyColor * 1.5f, cloudCoverageFactor * 0.5f);
