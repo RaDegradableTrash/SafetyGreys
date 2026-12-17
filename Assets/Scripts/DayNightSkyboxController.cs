@@ -10,6 +10,8 @@ using UnityEngine.Rendering;
 public class DayNightSkyboxController : MonoBehaviour
 {
     private const string DefaultSkyboxResourcePath = "Skybox/MinecraftDayNightSkybox";
+    [Header("Soft island lighting")]
+    public bool softIslandLighting = true;
 
     [Header("Cycle")]
     [Min(10f)] public float dayLengthSeconds = 200f;
@@ -661,6 +663,7 @@ public class DayNightSkyboxController : MonoBehaviour
         }
 
         sunLight.intensity = Mathf.Lerp(minIntensity, maxIntensity, daylight) * horizonAttenuation * cloudLightOcclusion;
+        if (softIslandLighting) sunLight.intensity *= 0.55f;
 
         Color baseSunColor = Color.Lerp(nightSunColor, daySunColor, daylight);
         Color twilightColor = Color.Lerp(baseSunColor, sunriseSunColor, twilight);
@@ -743,6 +746,13 @@ public class DayNightSkyboxController : MonoBehaviour
 
         sunLight.shadows = shadowMode;
         sunLight.shadowStrength = Mathf.Lerp(nightShadowStrength, dayShadowStrength, daylight);
+        if (softIslandLighting)
+        {
+            sunLight.shadows = LightShadows.Soft;
+            sunLight.shadowStrength = Mathf.Min(sunLight.shadowStrength, 0.48f);
+            runtimeShadowBias = 0.025f;
+            runtimeShadowNormalBias = 0.18f;
+        }
         sunLight.shadowBias = runtimeShadowBias;
         sunLight.shadowNormalBias = runtimeShadowNormalBias;
         sunLight.shadowNearPlane = shadowNearPlane;
@@ -848,6 +858,12 @@ public class DayNightSkyboxController : MonoBehaviour
                 Color skyColor = Color.Lerp(nightAmbientSky, dayAmbientSky, daylight);
                 Color equatorColor = Color.Lerp(nightAmbientEquator, dayAmbientEquator, daylight);
                 Color groundColor = Color.Lerp(nightAmbientGround, dayAmbientGround, daylight);
+                if (softIslandLighting)
+                {
+                    skyColor = Color.Lerp(nightAmbientSky, new Color(0.76f, 0.81f, 0.84f), daylight);
+                    equatorColor = Color.Lerp(nightAmbientEquator, new Color(0.63f, 0.67f, 0.70f), daylight);
+                    groundColor = Color.Lerp(nightAmbientGround, new Color(0.43f, 0.46f, 0.47f), daylight);
+                }
 
                 // Dynamically tint shadows to rich cyan/blue under heavy cloud cover
                 if (cloudCoverageFactor > 0.01f)
@@ -878,6 +894,8 @@ public class DayNightSkyboxController : MonoBehaviour
             }
 
             RenderSettings.ambientIntensity = ambientIntensity + (enableWorldFeedback ? night * nightVisibilityAmbientBoost : 0f);
+            Shader.SetGlobalColor("_IslandSkyLight", (useTrilightAmbient ? RenderSettings.ambientSkyColor : RenderSettings.ambientLight) * RenderSettings.ambientIntensity);
+            Shader.SetGlobalColor("_IslandGroundLight", (useTrilightAmbient ? RenderSettings.ambientGroundColor : RenderSettings.ambientLight) * RenderSettings.ambientIntensity);
         }
 
         if (controlFog)

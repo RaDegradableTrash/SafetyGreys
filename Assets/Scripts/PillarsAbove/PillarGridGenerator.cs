@@ -2507,19 +2507,21 @@ namespace PillarsAbove
             realtimeSunLight.type = LightType.Directional;
             realtimeSunLight.transform.rotation = Quaternion.Euler(38f, -42f, 0f);
             realtimeSunLight.color = new Color(1f, 0.94f, 0.82f, 1f);
-            realtimeSunLight.intensity = 1.08f;
+            realtimeSunLight.intensity = 0.60f;
             realtimeSunLight.shadows = LightShadows.Soft;
-            realtimeSunLight.shadowStrength = 0.82f;
-            realtimeSunLight.shadowBias = 0.035f;
-            realtimeSunLight.shadowNormalBias = 0.35f;
+            realtimeSunLight.shadowStrength = 0.48f;
+            realtimeSunLight.shadowBias = 0.025f;
+            realtimeSunLight.shadowNormalBias = 0.18f;
             realtimeSunLight.shadowNearPlane = 0.08f;
             realtimeSunLight.shadowCustomResolution = 4096;
             RenderSettings.sun = realtimeSunLight;
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.35f, 0.42f, 0.48f, 1f);
-            RenderSettings.ambientEquatorColor = new Color(0.21f, 0.25f, 0.28f, 1f);
-            RenderSettings.ambientGroundColor = new Color(0.08f, 0.09f, 0.10f, 1f);
+            RenderSettings.ambientSkyColor = new Color(0.76f, 0.81f, 0.84f, 1f);
+            RenderSettings.ambientEquatorColor = new Color(0.63f, 0.67f, 0.70f, 1f);
+            RenderSettings.ambientGroundColor = new Color(0.43f, 0.46f, 0.47f, 1f);
             RenderSettings.ambientIntensity = 0.72f;
+            Shader.SetGlobalColor("_IslandSkyLight", RenderSettings.ambientSkyColor * RenderSettings.ambientIntensity);
+            Shader.SetGlobalColor("_IslandGroundLight", RenderSettings.ambientGroundColor * RenderSettings.ambientIntensity);
 
             var mainCamera = Camera.main;
             if (mainCamera != null)

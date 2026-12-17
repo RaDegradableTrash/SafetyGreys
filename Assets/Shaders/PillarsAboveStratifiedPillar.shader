@@ -39,7 +39,7 @@ Shader "PillarsAbove/StratifiedPillar"
         LOD 200
 
         CGPROGRAM
-        #pragma surface surf StandardSpecular fullforwardshadows addshadow
+        #pragma surface surf IslandDiffuse fullforwardshadows addshadow noambient
         #pragma target 3.0
 
         fixed4 _BottomColor;
@@ -49,6 +49,7 @@ Shader "PillarsAbove/StratifiedPillar"
         fixed4 _SandColor, _GrassColor, _CliffColor;
         float _IslandWaterHeight;
         float _IslandRelief;
+        half4 _IslandSkyLight, _IslandGroundLight;
         float _GradientBottom;
         float _GradientMiddle;
         float _GradientTop;
@@ -109,8 +110,17 @@ Shader "PillarsAbove/StratifiedPillar"
             return waterY;
         }
 
-        void surf(Input IN, inout SurfaceOutputStandardSpecular o)
+        half4 LightingIslandDiffuse(SurfaceOutput s, half3 lightDir, half atten)
         {
+            half wrapped = saturate((dot(normalize(s.Normal), lightDir) + 0.25) / 1.25);
+            return half4(s.Albedo * _LightColor0.rgb * wrapped * atten * 0.65 + s.Emission, s.Alpha);
+        }
+
+        void surf(Input IN, inout SurfaceOutput o)
+        {
+            #if defined(UNITY_PASS_SHADOWCASTER)
+            if (_IslandPalette > 0.5) clip(IN.worldPos.y - _IslandWaterHeight);
+            #endif
             float dynamicWaterY = DynamicWaterY(IN.worldPos);
             if (_DynamicWaterClip > 0.5)
             {
@@ -149,10 +159,10 @@ Shader "PillarsAbove/StratifiedPillar"
             stoneColor *= lerp(1.0, 0.82, wetness);
 
             o.Albedo = stoneColor;
-            o.Emission = stoneColor * (0.22 * saturate(_IslandPalette));
-            o.Specular = lerp(_StoneSpecular.rgb, _WetSpecular.rgb, wetness);
-            o.Smoothness = lerp(_DrySmoothness, _WetSmoothness, wetness);
-            o.Occlusion = 1.0;
+            o.Emission = stoneColor * lerp(_IslandGroundLight.rgb, _IslandSkyLight.rgb,
+                saturate(normalize(IN.worldNormal).y * 0.5 + 0.5));
+            o.Specular = 0;
+            o.Gloss = 0;
             o.Alpha = 1.0;
         }
         ENDCG

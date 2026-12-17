@@ -61,6 +61,7 @@ Shader "PillarsAbove/BuildingTileFlat"
             half4 _RimColor;
             half  _RimPower;
             half  _RimStrength;
+            half4 _IslandSkyLight, _IslandGroundLight;
 
             v2f vert(appdata v)
             {
@@ -87,27 +88,14 @@ Shader "PillarsAbove/BuildingTileFlat"
                 float3 lightDir = normalize(_WorldSpaceLightPos0.xyz);
                 float ndl = dot(flatN, lightDir);
 
-                // Half-Lambert (wraps light slightly into the back) -> [0,1],
-                // then cel-quantize into discrete bands.
-                float hl = ndl * 0.5 + 0.5;
-                float banded = floor(hl * _Bands) / _Bands;
-                banded = lerp(hl, saturate(banded), _Banding);
-
                 UNITY_LIGHT_ATTENUATION(atten, i, i.worldPos);
 
-                float light = banded * atten;
-                half3 shadowCol = _Color.rgb * _ShadowTint.rgb;
-                half3 litCol    = _Color.rgb * _LightTint.rgb * _LightColor0.rgb;
-                half3 diffuse   = lerp(shadowCol, litCol, light);
-
-                // Spherical-harmonic ambient keeps unlit faces readable.
-                half3 ambient = ShadeSH9(half4(flatN, 1.0)) * _Color.rgb * _AmbientBoost;
-
-                // Fresnel rim to define silhouettes and crisp edges.
-                half rim = pow(1.0 - saturate(dot(flatN, viewDir)), _RimPower);
-                half3 rimColor = _RimColor.rgb * rim * _RimStrength;
-
-                half3 col = diffuse + ambient + rimColor;
+                // Broad diffuse illumination, shared with the terrain. No fixed
+                // dark-side paint or camera-dependent rim: daylight and shadows
+                // now come from the same scene lights and sky illumination.
+                half wrapped = saturate((ndl + 0.25) / 1.25);
+                half3 sky = lerp(_IslandGroundLight.rgb, _IslandSkyLight.rgb, saturate(flatN.y * 0.5 + 0.5));
+                half3 col = _Color.rgb * (sky + _LightColor0.rgb * wrapped * atten * 0.65);
 
                 UNITY_APPLY_FOG(i.fogCoord, col);
                 return fixed4(col, 1.0);
