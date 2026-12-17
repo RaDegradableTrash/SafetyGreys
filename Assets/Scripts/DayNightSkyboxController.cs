@@ -854,7 +854,7 @@ public class DayNightSkyboxController : MonoBehaviour
         {
             float ambientDaylight = softIslandLighting
                 ? Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-0.10f, 0.35f, sunElevation)) : daylight;
-            if (useTrilightAmbient)
+            if (useTrilightAmbient || softIslandLighting)
             {
                 RenderSettings.ambientMode = AmbientMode.Trilight;
                 Color skyColor = Color.Lerp(nightAmbientSky, dayAmbientSky, daylight);
@@ -896,8 +896,8 @@ public class DayNightSkyboxController : MonoBehaviour
             }
 
             RenderSettings.ambientIntensity = ambientIntensity + (enableWorldFeedback ? night * nightVisibilityAmbientBoost : 0f);
-            Shader.SetGlobalColor("_IslandSkyLight", (useTrilightAmbient ? RenderSettings.ambientSkyColor : RenderSettings.ambientLight) * RenderSettings.ambientIntensity);
-            Shader.SetGlobalColor("_IslandGroundLight", (useTrilightAmbient ? RenderSettings.ambientGroundColor : RenderSettings.ambientLight) * RenderSettings.ambientIntensity);
+            Shader.SetGlobalColor("_IslandSkyLight", ((useTrilightAmbient || softIslandLighting) ? RenderSettings.ambientSkyColor : RenderSettings.ambientLight) * RenderSettings.ambientIntensity);
+            Shader.SetGlobalColor("_IslandGroundLight", ((useTrilightAmbient || softIslandLighting) ? RenderSettings.ambientGroundColor : RenderSettings.ambientLight) * RenderSettings.ambientIntensity);
         }
 
         if (controlFog)
