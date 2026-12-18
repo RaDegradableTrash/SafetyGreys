@@ -6,7 +6,7 @@ Shader "PillarsAbove/IslandMistVolume"
         _MistColor ("Mist", Color) = (.55,.65,.70,1)
         _BandWidth ("Shore Band Width", Float) = 22
         _Clearance ("Land Clearance", Float) = 3.5
-        _MaxOpacity ("Maximum Opacity", Range(0,1)) = .48
+        _MaxOpacity ("Maximum Opacity", Range(0,1)) = .32
     }
     SubShader
     {
@@ -22,6 +22,7 @@ Shader "PillarsAbove/IslandMistVolume"
             #pragma vertex vert
             #pragma fragment frag
             #include "UnityCG.cginc"
+            #include "PillarsAboveSeaAtmosphere.cginc"
             sampler2D _CoastField;
             UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);
             float3 _BoundsMin, _BoundsMax;
@@ -76,14 +77,16 @@ Shader "PillarsAbove/IslandMistVolume"
                     float band = smoothstep(_Clearance,_Clearance+4,coast)*(1-smoothstep(_BandWidth*.65,_BandWidth,coast));
                     if (band <= .001) continue;
                     float height = (p.y-_BoundsMin.y)/(_BoundsMax.y-_BoundsMin.y);
-                    float billow = .38 + sin(p.x*.045+p.z*.061+_Time.y*.06)*.13;
+                    float2 wind = _Time.y * float2(.006, -.003);
+                    float billow = .28 + SeaCloudNoise(p.xz * .035 + wind) * .25;
                     float layer = saturate(1-abs(height-billow)*2.3);
-                    float cloud = saturate(.56+sin(dot(p,float3(.13,.23,.08))-_Time.y*.10)*.27
-                        +sin(dot(p,float3(-.059,.11,.17))+_Time.y*.07)*.22);
-                    float density = band*layer*layer*cloud*.11;
+                    float cloud = smoothstep(.18, .78, SeaCloudNoise(p.xz * .09 + float2(p.y*.035,-p.y*.045) + wind));
+                    float density = band*layer*layer*cloud*.085;
                     opacity += (1-opacity)*(1-exp(-density*stride));
                 }
-                return fixed4(_MistColor.rgb,min(opacity,_MaxOpacity));
+                // Scale the integrated density instead of hard-clamping it;
+                // dense puffs retain soft internal gradients rather than flat cores.
+                return fixed4(_MistColor.rgb,opacity*_MaxOpacity);
             }
             ENDCG
         }

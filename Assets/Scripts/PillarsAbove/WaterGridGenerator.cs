@@ -373,7 +373,7 @@ namespace PillarsAbove
             if (shader != null && shader.name == "PillarsAbove/OceanFoam")
             {
                 material.SetColor("_ShallowColor", new Color(0.035f, 0.17f, 0.25f, 1f));
-                material.SetColor("_MidColor", new Color(0.04f, 0.34f, 0.48f, 1f));
+                material.SetColor("_MidColor", new Color(0.09f, 0.28f, 0.36f, 1f));
                 material.SetColor("_DeepColor", new Color(0.02f, 0.12f, 0.22f, 1f));
                 material.SetColor("_HorizonColor", new Color(0.42f, 0.58f, 0.64f, 1f));
                 material.SetColor("_DiffuseTint", new Color(0.14f, 0.22f, 0.25f, 1f));
@@ -385,13 +385,13 @@ namespace PillarsAbove
                 material.SetFloat("_PrimaryWaveLength", primaryWaveLength);
                 material.SetFloat("_SecondaryWaveLength", secondaryWaveLength);
                 material.SetFloat("_GerstnerSteepness", gerstnerSteepness);
-                material.SetFloat("_MicroRippleStrength", 0.34f);
+                material.SetFloat("_MicroRippleStrength", 0.23f);
                 material.SetFloat("_ShoreFoamDistance", 1.6f);
                 material.SetFloat("_ShoreFoamStrength", 0.95f);
                 material.SetFloat("_CrestFoamThreshold", 0.64f);
                 material.SetFloat("_CrestFoamWidth", 0.24f);
-                material.SetFloat("_CrestFoamStrength", 0.62f);
-                material.SetFloat("_FoamScale", 0.62f);
+                material.SetFloat("_CrestFoamStrength", 0.35f);
+                material.SetFloat("_FoamScale", 0.28f);
                 material.SetFloat("_FoamDrift", 0.5f);
                 ApplyWaterReflectionAndRingParameters(material);
                 material.SetFloat("_Smoothness", 96f);
@@ -425,11 +425,11 @@ namespace PillarsAbove
         private static void ApplyWaterReflectionAndRingParameters(Material material)
         {
             material.SetColor("_CloudReflectionColor", new Color(0.78f, 0.89f, 0.91f, 1f));
-            material.SetFloat("_CloudReflectionStrength", 0.98f);
-            material.SetFloat("_CloudReflectionScale", 0.011f);
-            material.SetFloat("_CloudReflectionDrift", 0.32f);
-            material.SetFloat("_ShoreRingDistance", 7.5f);
-            material.SetFloat("_ShoreRingStrength", 0.48f);
+            material.SetFloat("_CloudReflectionStrength", 0.30f);
+            material.SetFloat("_CloudReflectionScale", 0.0065f);
+            material.SetFloat("_CloudReflectionDrift", 0.16f);
+            material.SetFloat("_ShoreRingDistance", 5.5f);
+            material.SetFloat("_ShoreRingStrength", 0.20f);
             material.SetFloat("_ShoreRingCount", 1.35f);
             material.SetFloat("_ShoreRingSpread", 0.88f);
         }
@@ -447,6 +447,14 @@ namespace PillarsAbove
             {
                 material.SetVectorArray("_ShoreSegments", shoreSegments);
             }
+        }
+
+        public void SetAtmosphereCoast(Texture2D distanceField, Bounds bounds)
+        {
+            if (waterMaterial == null) return;
+            waterMaterial.SetTexture("_CoastDistanceField", distanceField);
+            waterMaterial.SetVector("_CoastFieldMinSize", new Vector4(bounds.min.x, bounds.min.z, bounds.size.x, bounds.size.z));
+            waterMaterial.SetFloat("_HasCoastDistanceField", distanceField != null ? 1f : 0f);
         }
 
         private void ConfigureWaterHighlightMaterial()

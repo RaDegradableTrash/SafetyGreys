@@ -27,6 +27,9 @@ Shader "PillarsAbove/OceanFoam"
         _WaterUvSize ("Water UV World Size", Vector) = (1, 1, 0, 0)
         _ShoreSegmentCount ("Shore Segment Count", Float) = 0
         _ShoreCenterRadius ("Shore Center Radius", Vector) = (0, 0, 9, 0)
+        _CoastDistanceField ("Actual Shore Distance", 2D) = "black" {}
+        _CoastFieldMinSize ("Coast Field Min And Size", Vector) = (0, 0, 1, 1)
+        _HasCoastDistanceField ("Use Actual Shore Distance", Float) = 0
 
         _FoamColor ("Foam Color", Color) = (0.64, 0.67, 0.66, 1)
         _ShoreFoamDistance ("Shore Ripple Distance", Range(0.1, 16)) = 11.5
@@ -70,6 +73,7 @@ Shader "PillarsAbove/OceanFoam"
             #include "UnityCG.cginc"
             #include "Lighting.cginc"
             #include "AutoLight.cginc"
+            #include "PillarsAboveSeaAtmosphere.cginc"
 
             fixed4 _ShallowColor;
             fixed4 _MidColor;
@@ -99,6 +103,9 @@ Shader "PillarsAbove/OceanFoam"
             float _ShoreSegmentCount;
             float4 _ShoreCenterRadius;
             float4 _ShoreSegments[128];
+            sampler2D _CoastDistanceField;
+            float4 _CoastFieldMinSize;
+            float _HasCoastDistanceField;
 
             float _ShoreFoamDistance;
             float _ShoreFoamStrength;
@@ -186,8 +193,23 @@ Shader "PillarsAbove/OceanFoam"
                 return cloudMask * lerp(0.58, 1.0, softEdge) * reflectionAngle;
             }
 
+            float ActualShoreDistance(float2 worldXZ)
+            {
+                float2 uv = (worldXZ - _CoastFieldMinSize.xy) / max(_CoastFieldMinSize.zw, .001);
+                float2 clampedUv = saturate(uv);
+                float field = tex2Dlod(_CoastDistanceField, float4(clampedUv, 0, 0)).r;
+                return field + length((uv - clampedUv) * _CoastFieldMinSize.zw);
+            }
+
             void SampleShore(float2 worldXZ, out float shoreDistance, out float roundedDistance, out float alongShoreNoise)
             {
+                if (_HasCoastDistanceField > .5)
+                {
+                    shoreDistance = abs(ActualShoreDistance(worldXZ));
+                    roundedDistance = shoreDistance;
+                    alongShoreNoise = Fbm(worldXZ * .13);
+                    return;
+                }
                 float2 shoreCenter = _ShoreCenterRadius.xy;
                 float shoreRadius = max(_ShoreCenterRadius.z, 0.001);
                 float2 fromCenter = worldXZ - shoreCenter;
@@ -416,13 +438,16 @@ Shader "PillarsAbove/OceanFoam"
                 float shoreFoam = 0.0;
                 float shoreBloomRings = 0.0;
                 float shoreRipple = 0.0;
+                float coastDistance = _HasCoastDistanceField > .5 ? ActualShoreDistance(i.worldPosition.xz)
+                    : max(0, length(i.worldPosition.xz - _ShoreCenterRadius.xy) - _ShoreCenterRadius.w);
                 float2 fromShoreCenter = i.worldPosition.xz - _ShoreCenterRadius.xy;
                 // Both the polyline and noisy ring are inside this bound. Beyond the
                 // foam range, either distance produces zero shoreline contribution.
                 float outerShoreRadius = max(_ShoreCenterRadius.w, _ShoreCenterRadius.z + 1.66);
                 float shoreEffectRadius = outerShoreRadius + max(_ShoreFoamDistance, _ShoreRingDistance);
                 UNITY_BRANCH
-                if (dot(fromShoreCenter, fromShoreCenter) < shoreEffectRadius * shoreEffectRadius)
+                if (_HasCoastDistanceField > .5 ? coastDistance < max(_ShoreFoamDistance, _ShoreRingDistance)
+                    : dot(fromShoreCenter, fromShoreCenter) < shoreEffectRadius * shoreEffectRadius)
                 {
                     float shoreDistance;
                     float roundedShoreDistance;
@@ -467,8 +492,16 @@ Shader "PillarsAbove/OceanFoam"
                 waterColor = lerp(waterColor, _ShoreRippleColor.rgb, shoreRipple * 0.32);
                 waterColor = lerp(waterColor, _FoamColor.rgb, foam * 0.36 + shoreBloomRings * 0.18);
 
-                // Share scene distance fog with land and buildings; do not paint
-                // a separate grey veil into the ocean's own color.
+                // Only sea fades into offshore cloud banks. The coast-distance
+                // clearance protects island waters even at maximum camera zoom;
+                // no fog term is applied to terrain or player building materials.
+                float seaDistance = distance(_WorldSpaceCameraPos.xyz, i.worldPosition);
+                waterColor *= _SeaWaterExposure > .001h ? _SeaWaterExposure : 1.0h;
+                float cloudDrift = SeaCloudNoise(i.worldPosition.xz * .006 + _Time.y * float2(.0015,-.0008));
+                float cloudBankEdge = _SeaHazeDistances.w + (cloudDrift - .5) * 100.0;
+                float aerial = smoothstep(_SeaHazeDistances.x + cloudDrift * 50.0, _SeaHazeDistances.y, seaDistance)
+                    * smoothstep(_SeaHazeDistances.z, cloudBankEdge, coastDistance) * _SeaHazeStrength;
+                waterColor = lerp(waterColor, SeaHazeRadiance(-viewDirection), aerial);
                 float alpha = saturate(_Alpha + fresnel * 0.015 + foam * 0.02);
                 fixed4 outputColor = fixed4(waterColor, alpha);
                 UNITY_APPLY_FOG(i.fogCoord, outputColor);

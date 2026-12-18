@@ -14,8 +14,9 @@ namespace PillarsAbove
         private Color lastColor;
         public Bounds WorldBounds { get; private set; }
         public float BandWidth { get; private set; }
-        public float MaximumOpacity => .48f;
+        public float MaximumOpacity => .32f;
         public bool HasCoastField => coastField != null && surface != null;
+        public Texture2D CoastDistanceTexture => coastField;
 
         public void Generate(PillarGridGenerator owner)
         {

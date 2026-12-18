@@ -324,6 +324,7 @@ namespace PillarsAbove
             var mist = GetComponent<IslandMistVolume>();
             if (mist == null) mist = gameObject.AddComponent<IslandMistVolume>();
             mist.Generate(this);
+            waterGenerator.SetAtmosphereCoast(mist.CoastDistanceTexture, mist.WorldBounds);
         }
 
         public bool IsInPillar(Vector2 quadCentroid)

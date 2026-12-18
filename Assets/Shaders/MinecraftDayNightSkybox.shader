@@ -30,6 +30,7 @@ Shader "Cementery/Skybox/MinecraftDayNight"
             #pragma vertex vert
             #pragma fragment frag
             #include "UnityCG.cginc"
+            #include "PillarsAboveSeaAtmosphere.cginc"
 
             fixed4 _SkyTint;
             fixed4 _GroundColor;
@@ -94,6 +95,13 @@ Shader "Cementery/Skybox/MinecraftDayNight"
                 // The fogged ocean and lower sky meet at one atmospheric color.
                 float haze = 1.0 - smoothstep(0.02, 0.30, viewDir.y);
                 col = lerp(col, _HazeColor.rgb, haze * _HazeStrength);
+                half cloud = SeaCloudMask(viewDir);
+                half3 atmosphere = SeaCloudRadiance(cloud);
+                half highCloud = cloud * smoothstep(.04, .16, viewDir.y)
+                    * (1.0 - smoothstep(.48, .80, viewDir.y)) * .28h;
+                col = lerp(col, atmosphere, highCloud * _SeaHazeStrength);
+                // Fully obscured sea and lower sky share this exact radiance.
+                col = lerp(col, atmosphere, (1.0 - smoothstep(.025, .36, viewDir.y)) * _SeaHazeStrength);
 
                 return fixed4(col, 1.0);
             }

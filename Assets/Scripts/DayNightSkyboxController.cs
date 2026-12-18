@@ -914,6 +914,11 @@ public class DayNightSkyboxController : MonoBehaviour
                 fogCol = Color.Lerp(fogCol, coolFog * fogCol * 1.2f, cloudCoverageFactor * 0.4f);
             }
             RenderSettings.fogColor = fogCol;
+            var seaHaze = Color.Lerp(fogCol, new Color(.80f, .84f, .86f, 1f), daylight * .65f);
+            Shader.SetGlobalVector("_SeaHazeColor", QualitySettings.activeColorSpace == ColorSpace.Linear ? (Vector4)seaHaze.linear : (Vector4)seaHaze);
+            Shader.SetGlobalVector("_SeaHazeDistances", new Vector4(450f, 1450f, 35f, 250f));
+            Shader.SetGlobalFloat("_SeaHazeStrength", softIslandLighting ? 1f : 0f);
+            Shader.SetGlobalFloat("_SeaWaterExposure", softIslandLighting ? Mathf.Lerp(.40f, 1f, daylight) : 1f);
             if (_runtimeSkybox != null && _runtimeSkybox.HasProperty("_HazeColor"))
             {
                 _runtimeSkybox.SetColor("_HazeColor", fogCol);
