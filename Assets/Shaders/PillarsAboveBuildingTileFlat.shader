@@ -4,7 +4,7 @@ Shader "PillarsAbove/BuildingTileFlat"
 {
     Properties
     {
-        _Color        ("Base Color",   Color)  = (0.91, 0.79, 0.61, 1)
+        _Color        ("Base Color",   Color)  = (0.73, 0.74, 0.75, 1)
         _ShadowTint   ("Shadow Tint",  Color)  = (0.46, 0.46, 0.52, 1)
         _LightTint    ("Light Tint",   Color)  = (1.10, 1.04, 0.92, 1)
         _AmbientBoost ("Ambient Boost", Range(0,1)) = 0.5

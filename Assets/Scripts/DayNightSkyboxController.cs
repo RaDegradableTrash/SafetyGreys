@@ -922,9 +922,9 @@ public class DayNightSkyboxController : MonoBehaviour
 
             if (controlFogShape)
             {
-                RenderSettings.fog = true;
-                // Linear distance fog leaves nearby material colors intact. The
-                // density-based mode ignores start/end distances and veils closeups.
+                // Island atmosphere is a bounded shore volume, not extinction
+                // over the camera-to-island distance. Pulling back must stay clear.
+                RenderSettings.fog = !softIslandLighting;
                 RenderSettings.fogMode = softIslandLighting ? FogMode.Linear : FogMode.ExponentialSquared;
                 RenderSettings.fogDensity = BlendDayNightPhase(dayFogDensity, nightFogDensity, dawnFogDensity, duskFogDensity, daylight, night, twilight, isDawn);
                 RenderSettings.fogStartDistance = BlendDayNightPhase(dayFogStartDistance, nightFogStartDistance, dawnFogStartDistance, duskFogStartDistance, daylight, night, twilight, isDawn);

@@ -32,7 +32,7 @@ namespace PillarsAbove
         [SerializeField] private Vector2 targetHorizontal = Vector2.zero;
         [SerializeField] private float targetHeight = 60f;
         [SerializeField] private float orbitYaw = 42f;
-        [SerializeField] private float orbitPitch = 18f;
+        [SerializeField] private float orbitPitch = 32f;
         [SerializeField, Min(0.1f)] private float orbitDistance = 480f;
 
         [Header("Input")]

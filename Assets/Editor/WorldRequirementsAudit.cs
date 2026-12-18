@@ -64,7 +64,7 @@ public static class WorldRequirementsAudit
                 var logicalHeight = placed.GetComponent<GeneratedPlacedCellSurface>().WorldBounds.size.y;
                 var visualHeight = world.GetComponentsInChildren<MeshRenderer>()
                     .Where(renderer => renderer.name.StartsWith("Building batch - ")).Max(renderer => renderer.bounds.size.y);
-                Require(logicalHeight > 1.3f && visualHeight >= logicalHeight * .95f,
+                Require(logicalHeight > 2.65f && visualHeight >= logicalHeight * .95f,
                     "The placed building still renders as a thin slice of its logical cell.");
                 Debug.Log($"BUILDING HEIGHT PASSED: logical={logicalHeight:F4}, rendered={visualHeight:F4}.");
                 Require(world.GetComponentsInChildren<GeneratedPlacedCellSurface>(true).Length > 0, "Placement fixture is missing.");
@@ -100,7 +100,7 @@ public static class WorldRequirementsAudit
                 Require(events == 4 && Fingerprint() == originalFingerprint, "Restoring the original seed did not reproduce the original world.");
                 CheckMetrics();
                 CheckRendering();
-                Debug.Log("WORLD REQUIREMENTS PASSED: real scene startup; 10x area, 8x height, 2:1 block proportions; grounded foundations; query/refresh, invalid/signed seeds, repeatability and old-building cleanup; color main camera and gameplay input capture.");
+                Debug.Log("WORLD REQUIREMENTS PASSED: industrial archipelago, fixed 1:1 cells, concrete palette and local shore mist; grounded foundations; query/refresh, invalid/signed seeds, repeatability and old-building cleanup; camera-distance color invariance.");
                 SessionState.SetBool(ActiveKey, false);
                 EditorApplication.Exit(0);
                 return;
@@ -130,9 +130,12 @@ public static class WorldRequirementsAudit
             area += (Vector3.Cross(b - a, c - a).magnitude + Vector3.Cross(c - a, d - a).magnitude) * 0.5f;
         }
         // Baseline measured from SampleScene before this change, seed 18731.
-        Require(Mathf.Abs(area / 1869.17725f - 10f) < 1f && world.Quads.Count > 10000, "World growth did not increase lattice density.");
-        Require(Mathf.Abs(elevation / 23.3773556f - 8f) < 0.4f, "Actual scene height is not approximately eightfold.");
-        Require(Mathf.Abs(layer * 2f - 2.71698f) < 0.002f, "Block dimensions are not the fixed 2:1 proportions.");
+        Require(area > 14000 && area < 26000 && world.Quads.Count > 10000, "The redesigned archipelago lost its overall buildable scale.");
+        Require(elevation > 120f && elevation < 240f, "The industrial terrain lost its vertical depth.");
+        Require(Mathf.Abs(layer - 2.71698f) < 0.002f, "Block dimensions are not the fixed 1:1 proportions.");
+        var levels = Enumerable.Range(0, world.PillarQuads.Count).Select(i => Mathf.RoundToInt(world.GetIslandSurfaceCenter(i).y / layer)).ToArray();
+        Require(levels.Distinct().Count() >= 12 && levels.GroupBy(value => value).Max(group => group.Count()) < levels.Length * .35f,
+            "Generation collapsed back into a few repeated tower tiers.");
         var widths = world.Quads.SelectMany(quad => Enumerable.Range(0, 4).Select(edge =>
             Vector3.Distance(world.MapWaterVertex(world.Vertices[quad.GetVertex(edge)]),
                 world.MapWaterVertex(world.Vertices[quad.GetVertex((edge + 1) % 4)])))).OrderBy(value => value).ToArray();
@@ -195,17 +198,39 @@ public static class WorldRequirementsAudit
         Require(pixels.Count(pixel => Math.Max(pixel.r, Math.Max(pixel.g, pixel.b)) - Math.Min(pixel.r, Math.Min(pixel.g, pixel.b)) > 8) > 100,
             "The actual world camera did not restore color.");
         Debug.Log("COLOR RENDER PASSED: actual scene camera retains terrain, sky and water colors.");
-        CheckDistanceFog();
+        CheckLocalMist();
     }
 
-    private static void CheckDistanceFog()
+    private static void CheckLocalMist()
     {
-        Require(RenderSettings.fog && RenderSettings.fogMode == FogMode.Linear && RenderSettings.fogStartDistance >= 80f,
-            "Atmosphere does not preserve a clear near field.");
+        Require(!RenderSettings.fog, "Camera-distance fog is still obscuring the archipelago.");
+        var mist = world.GetComponent<IslandMistVolume>();
+        Require(mist != null && mist.HasCoastField && mist.MaximumOpacity <= .5f &&
+            mist.WorldBounds.max.y <= world.WaterHeight + world.CellWorldWidth * 9.1f,
+            "Shore mist is missing, unbounded, or extends over the high construction decks.");
+        foreach (var quad in world.PillarQuads)
+            Require(mist.ShoreDistance(world.MapWaterVertex(quad.Centroid)) < world.CellWorldWidth * 1.3f,
+                "The shore field puts dense mist over a land cell.");
+        var concrete = world.GetComponentsInChildren<MeshRenderer>().First(renderer => renderer.name.StartsWith("Pillar Surface ")).sharedMaterial;
+        Require(!concrete.HasProperty("_GrassColor"), "Natural grass is still part of the terrain palette.");
+        foreach (var property in new[] { "_ConcreteColor", "_DeckColor", "_JointColor" })
+        {
+            var color = concrete.GetColor(property);
+            Require(Mathf.Max(color.r, Mathf.Max(color.g, color.b)) - Mathf.Min(color.r, Mathf.Min(color.g, color.b)) < .07f,
+                "Terrain material is not in the steel/concrete grey family.");
+        }
+        var fogRenderer = world.GetComponentsInChildren<MeshRenderer>().Single(item => item.name == "Local Island Shore Mist");
+        var withMist = Capture(Camera.main, "SafetyGreys-local-mist.png");
+        fogRenderer.enabled = false;
+        var withoutMist = Capture(Camera.main, "SafetyGreys-without-local-mist.png");
+        fogRenderer.enabled = true;
+        var changed = withMist.Zip(withoutMist, (a, b) => Mathf.Abs(a.r-b.r)+Mathf.Abs(a.g-b.g)+Mathf.Abs(a.b-b.b)).Count(value => value > 6);
+        Require(changed > 100, "The world-anchored mist did not produce a visible rendered shore band.");
+
         var probe = GameObject.CreatePrimitive(PrimitiveType.Cube);
-        var cameraObject = new GameObject("Distance fog audit camera", typeof(Camera));
+        var cameraObject = new GameObject("Camera distance color audit", typeof(Camera));
         var material = new Material(Shader.Find("PillarsAbove/BuildingTileFlat"));
-        var fogWasEnabled = RenderSettings.fog;
+        var anchoredBounds = mist.WorldBounds;
         try
         {
             probe.layer = 30;
@@ -214,40 +239,28 @@ public static class WorldRequirementsAudit
             probe.GetComponent<MeshRenderer>().sharedMaterial = material;
             var camera = cameraObject.GetComponent<Camera>();
             camera.enabled = false; camera.cullingMask = 1 << 30;
-            camera.orthographic = false; camera.fieldOfView = 30f;
-            camera.farClipPlane = 3000f;
-            camera.transform.position = probe.transform.position - Vector3.forward * 20f;
-            Vector3 Sample(string path)
+            camera.fieldOfView = 30f; camera.farClipPlane = 3000f;
+            Vector3 Sample(float distance, string path)
             {
-                // Match the gameplay perspective camera, keeping the same
-                // angular swatch size at each distance for pixel comparison.
-                probe.transform.localScale = Vector3.one * Vector3.Distance(camera.transform.position, probe.transform.position) * .05f;
+                camera.transform.position = probe.transform.position - Vector3.forward * distance;
+                probe.transform.localScale = Vector3.one * distance * .05f;
                 Color color = Capture(camera, path)[450 * 1200 + 600];
                 return new Vector3(color.r, color.g, color.b);
             }
-            var near = Sample("SafetyGreys-fog-near.png");
-            RenderSettings.fog = false;
-            var clear = Sample("SafetyGreys-fog-clear-reference.png");
-            Require(Vector3.Distance(near, clear) < .02f, "Fog is washing out nearby material colors.");
-            RenderSettings.fog = true;
-            camera.transform.position = probe.transform.position - Vector3.forward *
-                ((RenderSettings.fogStartDistance + RenderSettings.fogEndDistance) * .5f);
-            var middle = Sample("SafetyGreys-fog-middle.png");
-            camera.transform.position = probe.transform.position - Vector3.forward * (RenderSettings.fogEndDistance + 100f);
-            var far = Sample("SafetyGreys-fog-far.png");
-            Debug.Log($"FOG COLOR SAMPLES: near={near:F3}, middle={middle:F3}, far={far:F3}.");
-            Require(Vector3.Distance(near, far) > .15f && Vector3.Distance(middle, far) < Vector3.Distance(near, far) * .8f &&
-                Vector3.Distance(middle, near) > .03f, "Distance fog does not progressively soften the same base color.");
-            Debug.Log($"DISTANCE FOG PASSED: near/clear error={Vector3.Distance(near, clear):F4}; near/far change={Vector3.Distance(near, far):F4}; near, middle and far captures verified.");
+            var near = Sample(20f, "SafetyGreys-camera-near.png");
+            var far = Sample(1500f, "SafetyGreys-camera-far.png");
+            Require(Vector3.Distance(near, far) < .02f && mist.WorldBounds == anchoredBounds,
+                "Pulling back changes base colors or moves the shore mist toward the camera.");
+            Debug.Log($"LOCAL MIST PASSED: {changed} affected shore pixels; land mask protected; opacity capped at {mist.MaximumOpacity}; near/far color error={Vector3.Distance(near, far):F4}; concrete palette verified.");
         }
         finally
         {
-            RenderSettings.fog = fogWasEnabled;
             UnityEngine.Object.DestroyImmediate(probe);
             UnityEngine.Object.DestroyImmediate(cameraObject);
             UnityEngine.Object.DestroyImmediate(material);
         }
     }
+
     private static Color32[] Capture(Camera camera, string file)
     {
         var previousTarget = camera.targetTexture;

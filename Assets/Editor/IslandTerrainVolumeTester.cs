@@ -25,8 +25,8 @@ public static class IslandTerrainVolumeTester
             if (bottoms.Any(bottom => bottom != 0) || Band(0) >= grid.WaterHeight - 1f)
                 throw new InvalidOperationException("Island foundations do not extend below sea level.");
             var layer = Band(1) - Band(0);
-            if (Mathf.Abs(layer * 2f - 2.71698f) > 0.002f)
-                throw new InvalidOperationException("Block dimensions do not preserve the fixed 2:1 proportions.");
+            if (Mathf.Abs(layer - 2.71698f) > 0.002f)
+                throw new InvalidOperationException("Block dimensions do not preserve the fixed 1:1 proportions.");
             if (grid.Quads.Count < 10000)
                 throw new InvalidOperationException("World enlargement did not add enough grid cells.");
             var collider = host.GetComponentsInChildren<MeshCollider>().Single(item => item.name == "Covered-Tile Pillar");

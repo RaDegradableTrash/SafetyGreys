@@ -25,8 +25,8 @@ public static class IslandGenerationTester
             if (baseline.Any(point => point.y <= grid.WaterHeight))
                 throw new InvalidOperationException("An island column was generated below sea level.");
             var levels = baseline.Select(point => Mathf.RoundToInt(point.y * 1000f)).Distinct().Count();
-            if (levels < 3 || levels > 4)
-                throw new InvalidOperationException($"Expected broad island shelves, got {levels} elevation levels.");
+            if (levels < 12)
+                throw new InvalidOperationException($"Expected varied connected industrial decks, got only {levels} elevation levels.");
             var incidence = grid.Quads.SelectMany(quad => new[] { quad.A, quad.B, quad.C, quad.D })
                 .GroupBy(vertex => vertex).Select(group => group.Count()).ToArray();
             if (!incidence.Any(count => count == 3) || !incidence.Any(count => count > 4))
@@ -103,8 +103,11 @@ public static class IslandGenerationTester
                         }).ToArray());
                     var visual = surface.GetComponent<MeshCollider>();
                     visual.sharedMesh = mesh;
+                    Physics.SyncTransforms();
                     var sampled = 0;
                     var missed = 0;
+                    var radius = grid.PillarRadius * 2f;
+                    var top = SurfaceCenters().Max(point => point.y);
                     for (var direction = 0; direction < 12; direction++)
                     {
                         var angle = direction * 30f;
@@ -112,11 +115,12 @@ public static class IslandGenerationTester
                         for (var row = 0; row < 12; row++)
                         for (var column = 0; column < 21; column++)
                         {
-                            var origin = rotation * new Vector3((column - 10) * 0.8f, 12f + row * 0.3f, -22f);
-                            var ray = new Ray(origin, rotation * new Vector3(0f, -0.45f, 1f).normalized);
-                            if (!reference.Raycast(ray, out var hit, 46f) || hit.point.y < grid.WaterHeight + 0.3f) continue;
+                            var origin = rotation * new Vector3((column - 10) * radius / 10f,
+                                grid.WaterHeight + (top - grid.WaterHeight) * (row + .5f) / 12f, -radius * 2f);
+                            var ray = new Ray(origin, rotation * new Vector3(0f, -.15f, 1f).normalized);
+                            if (!reference.Raycast(ray, out var hit, radius * 4f) || hit.point.y < grid.WaterHeight + 0.3f) continue;
                             sampled++;
-                            if (!visual.Raycast(ray, out _, 46f)) missed++;
+                            if (!visual.Raycast(ray, out _, radius * 4f)) missed++;
                         }
                     }
                     Debug.Log($"Terrace visible mesh coverage: {sampled - missed}/{sampled} rays.");
