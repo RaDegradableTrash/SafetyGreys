@@ -18,12 +18,34 @@ namespace PillarsAbove
         [SerializeField, Min(0.05f)] private float hoverRevealRadius = 0.8f;
         [SerializeField, Min(0.01f)] private float hoverFadeWidth = 1.9f;
         [SerializeField, Min(1f)] private float hoverRaycastDistance = 1000f;
-        [SerializeField, Min(0f)] private float waveAmplitude = 2.4f;
-        [SerializeField, Min(0.01f)] private float waveSpeed = 1.4f;
+        [SerializeField, Min(0f)] private float waveAmplitude = 14.4f;
+        [SerializeField, Min(0.01f)] private float waveSpeed = 4.2f;
         [SerializeField, Min(0.1f)] private float primaryWaveLength = 38f;
         [SerializeField, Min(0.1f)] private float secondaryWaveLength = 19f;
         [SerializeField, Range(0f, 1f)] private float gerstnerSteepness = 0.48f;
         [SerializeField, Range(0f, 1f)] private float realtimeShadowStrength = 0.82f;
+
+        public float SampleSurfaceHeight(Vector2 xz, float time)
+        {
+            var t=time*waveSpeed;
+            var a=MotionNoise(xz/primaryWaveLength+new Vector2(t*.075f,-t*.046f));
+            var b=MotionNoise(xz/secondaryWaveLength+new Vector2(19.3f-t*.052f,8.7f+t*.061f));
+            return GetWorldWaterLevel()+((a*.72f+b*.28f)*2f-1f)*waveAmplitude;
+        }
+        private static float MotionHash(Vector2 p)
+        {
+            p=new Vector2(Mathf.Repeat(p.x*.1031f,1),Mathf.Repeat(p.y*.1030f,1));
+            var dot=p.x*(p.y+33.33f)+p.y*(p.x+33.33f);
+            p+=Vector2.one*dot;
+            return Mathf.Repeat((p.x+p.y)*p.x,1);
+        }
+        private static float MotionNoise(Vector2 p)
+        {
+            var cell=new Vector2(Mathf.Floor(p.x),Mathf.Floor(p.y)); var f=p-cell;
+            f=new Vector2(f.x*f.x*f.x*(f.x*(f.x*6-15)+10),f.y*f.y*f.y*(f.y*(f.y*6-15)+10));
+            return Mathf.Lerp(Mathf.Lerp(MotionHash(cell),MotionHash(cell+Vector2.right),f.x),
+                Mathf.Lerp(MotionHash(cell+Vector2.up),MotionHash(cell+Vector2.one),f.x),f.y);
+        }
 
         public List<Quad> WaterQuads { get; private set; } = new List<Quad>();
 
@@ -190,7 +212,7 @@ namespace PillarsAbove
             var triangles = new int[size*size*6];
             for (var z=0; z<=size; z++)
             for (var x=0; x<=size; x++)
-                vertices[z*(size+1)+x] = new Vector3((x/(float)size-.5f)*18000, owner.WaterHeight-8f,
+                vertices[z*(size+1)+x] = new Vector3((x/(float)size-.5f)*18000, owner.WaterHeight-24f,
                     (z/(float)size-.5f)*18000);
             for (var z=0; z<size; z++)
             for (var x=0; x<size; x++)

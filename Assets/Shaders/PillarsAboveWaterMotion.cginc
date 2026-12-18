@@ -26,7 +26,7 @@ float WaterNoiseHeight(float2 xz, float time, float amplitude, float speed, floa
 // screen depth, camera movement and time. Blue shallows stay anchored to islands.
 float WaterRestDepth(float2 xz, float coastDistance)
 {
-    return max(0, coastDistance) * lerp(.72, 1.12, WaterNoise(xz*.012 + 27.4));
+    return max(0, coastDistance);
 }
 float3 WaterDepthColor(float2 xz, float coastDistance, float range,
     float3 shallow, float3 middle, float3 deep)

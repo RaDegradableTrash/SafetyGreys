@@ -306,8 +306,8 @@ Shader "PillarsAbove/OceanFoam"
                     : max(0, length(i.worldPosition.xz - _ShoreCenterRadius.xy) - _ShoreCenterRadius.w);
                 fixed3 waterColor = WaterDepthColor(i.worldPosition.xz, coastDistance, _DepthColorRange,
                     _ShallowColor.rgb, _MidColor.rgb, _DeepColor.rgb);
-                waterColor *= lerp(.60, 1.22, wrappedDiffuse);
-                waterColor *= 1.0 + clamp(dot(normal.xz, float2(.7,.7)), -.18, .18);
+                waterColor *= lerp(.98, 1.02, wrappedDiffuse);
+                // Depth colors are stationary; wave normals contribute only subtle lighting.
                 waterColor *= lerp(1.0 - _ShadowStrength, 1.0, attenuation);
 
                 // White contact foam is strictly confined to the actual coastline.

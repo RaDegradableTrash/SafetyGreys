@@ -95,10 +95,10 @@ Shader "Cementery/Skybox/MinecraftDayNight"
                 col += _GodrayTint.rgb * godray;
                 col *= _Exposure;
                 // The fogged ocean and lower sky meet at one atmospheric color.
-                float haze = 1.0 - smoothstep(0.02, 0.30, viewDir.y);
+                float haze = 1.0 - smoothstep(0.005, 0.12, viewDir.y);
                 col = lerp(col, _HazeColor.rgb, haze * _HazeStrength);
                 half3 atmosphere = SeaHazeRadiance(viewDir);
-                col = lerp(col, atmosphere, (1.0 - smoothstep(.025, .36, viewDir.y)) * _SeaHazeStrength);
+                col = lerp(col, atmosphere, (1.0 - smoothstep(.005, .14, viewDir.y)) * _SeaHazeStrength);
                 float moonDot = dot(viewDir,normalize(_SkyMoonDirection+float3(0,.00001,0)));
                 float moonDisk=smoothstep(1-_SunSize*.7-sunEdge,1-_SunSize*.7,moonDot);
                 col += _SunColor.rgb*sunDisk*_Exposure*saturate(_SkyDaylight*5)*smoothstep(0,.04,viewDir.y);

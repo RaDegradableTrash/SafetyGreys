@@ -64,8 +64,8 @@ void SeaVolumeClouds(float3 direction, float sceneDistance, out float3 color, ou
     color=0; opacity=0;
     if (_SeaHazeStrength < .001) return;
     float3 origin=_WorldSpaceCameraPos;
-    float baseY=_SeaIslandBounds.w+280;
-    float topY=baseY+360;
+    float baseY=_SeaIslandBounds.w+2;
+    float topY=baseY+1150;
     float start=350, finish=min(2200,sceneDistance);
     if (abs(direction.y) > .00001)
     {
@@ -74,22 +74,31 @@ void SeaVolumeClouds(float3 direction, float sceneDistance, out float3 color, ou
     }
     else if (origin.y<baseY || origin.y>topY) return;
     if (finish<=start) return;
-    float stride=(finish-start)/20;
+    float stride=(finish-start)/32;
     float3 accumulated=0;
-    [loop] for(int j=0;j<20;j++)
+    [loop] for(int j=0;j<32;j++)
     {
         float3 p=origin+direction*(start+(j+.5)*stride);
         float offshore=smoothstep(_SeaIslandBounds.z, _SeaIslandBounds.z+240, distance(p.xz,_SeaIslandBounds.xy));
         if(offshore<.001) continue;
-        float height=(p.y-baseY)/360;
-        float3 q=p*float3(.009,.014,.009)+float3(_Time.y*.012,0,-_Time.y*.008);
+        float height=(p.y-baseY)/1150;
+        float3 q=p*float3(.0035,.0028,.0035)+float3(_Time.y*.012,0,-_Time.y*.008);
         float body=CloudNoise3(q)*.78+CloudNoise3(q*2.07+13.4)*.22;
-        float envelope=smoothstep(0,.2,height)*(1-smoothstep(.5,1,height));
-        float density=smoothstep(.40,.68,body)*envelope*offshore*.008;
+        float2 cell=floor(p.xz/650.0);
+        float seed=CloudHash3(float3(cell,17));
+        float2 center=(float2(CloudHash3(float3(cell,3)),CloudHash3(float3(cell,9)))-.5)*.20;
+        float radial=length((frac(p.xz/650.0)-.5-center)*2);
+        float towerHeight=lerp(420,1150,seed);
+        float towerY=(p.y-baseY)/towerHeight;
+        float3 lobe=float3((frac(p.x/650.0)-.5-center.x)/.42,(towerY-.46)/.50,(frac(p.z/650.0)-.5-center.y)/.42);
+        float mass=1-smoothstep(.80,1.08,length(lobe)+(body-.5)*.20);
+        float envelope=smoothstep(0,.035,height)*(1-smoothstep(.75,1,towerY))*mass*smoothstep(.12,.30,seed);
+        float density=smoothstep(.45,.64,body)*envelope*offshore*.008;
         float alpha=1-exp(-density*stride);
-        float3 lit=_SeaHazeColor.rgb*lerp(.63,1.18,saturate(height*1.8+body*.25));
+        float3 lit=_SeaHazeColor.rgb*lerp(.65,1.65,saturate(height*3+body*.5));
         float upper=CloudNoise3(q+float3(.3,.8,.2));
         lit*=lerp(.74,1.10,saturate((body-upper)*2+.5));
+        lit=lerp(lit,SeaHazeRadiance(direction),smoothstep(1100,2200,start+(j+.5)*stride)*.35);
         accumulated+=(1-opacity)*alpha*lit;
         opacity+=(1-opacity)*alpha;
         if(opacity>.96) break;

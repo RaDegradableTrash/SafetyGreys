@@ -39,11 +39,15 @@ namespace PillarsAbove
         [SerializeField, Min(0f)] private float orbitSpeed = 13.5f;
         [SerializeField, Min(0f)] private float pitchSpeed = 10f;
         [SerializeField, Min(0f)] private float panSpeed = 0.032f;
-        [SerializeField, Min(0f)] private float keyboardMoveSpeed = 65f;
+        [SerializeField, Min(0f)] private float keyboardMoveSpeed = 195f;
         [SerializeField, Min(1f)] private float fastMoveMultiplier = 3f;
         [SerializeField, Min(0f)] private float keyboardVerticalSpeed = 40f;
         [SerializeField, Min(0f)] private float zoomSpeed = 10f;
-        [SerializeField] private Vector2 pitchRange = new Vector2(4f, 74f);
+        private readonly Collider[] cameraOverlaps = new Collider[32];
+        private readonly RaycastHit[] cameraGroundHits = new RaycastHit[32];
+        private PillarGridGenerator cameraWorld;
+        private WaterGridGenerator cameraWater;
+        public float ResolvedDistance { get; private set; }
         [SerializeField, Min(0.1f)] private float minimumDistance = 7f;
         [SerializeField, Min(0.1f)] private float maximumDistance = 1200f;
         [SerializeField] private Vector2 verticalRange = new Vector2(-30f, 400f);
@@ -83,10 +87,7 @@ namespace PillarsAbove
             if (rotateGesture)
             {
                 orbitYaw += deltaPixels.x * orbitSpeed;
-                orbitPitch = Mathf.Clamp(
-                    orbitPitch - deltaPixels.y * pitchSpeed,
-                    pitchRange.x,
-                    pitchRange.y);
+                orbitPitch = Mathf.Repeat(orbitPitch - deltaPixels.y * pitchSpeed + 180f, 360f) - 180f;
             }
             else if (panGesture)
             {
@@ -126,8 +127,62 @@ namespace PillarsAbove
         {
             var target = new Vector3(targetHorizontal.x, targetHeight, targetHorizontal.y);
             var rotation = Quaternion.Euler(orbitPitch, orbitYaw, 0f);
-            transform.position = target + rotation * new Vector3(0f, 0f, -orbitDistance);
-            transform.LookAt(target);
+            if (cameraWorld == null) cameraWorld = FindAnyObjectByType<PillarGridGenerator>();
+            var seaCeiling = cameraWorld != null ? cameraWorld.transform.TransformPoint(Vector3.up * cameraWorld.WaterHeight).y + 18f : 18f;
+            var direction = rotation * Vector3.back;
+            // orbitDistance is the player's request. Collision resolution never overwrites it.
+            var resolved = orbitDistance;
+            if (!CameraPositionClear(target + direction * resolved, seaCeiling))
+            {
+                var found = false;
+                for (var step = 1; step <= 1024; step++)
+                {
+                    var nearer = orbitDistance - step * 2f;
+                    if (nearer >= minimumDistance && CameraPositionClear(target + direction * nearer, seaCeiling))
+                    { resolved = nearer; found = true; break; }
+                    var farther = orbitDistance + step * 2f;
+                    if (CameraPositionClear(target + direction * farther, seaCeiling))
+                    { resolved = farther; found = true; break; }
+                }
+                if (!found)
+                {
+                    var safeHeight = seaCeiling;
+                    foreach (var obstacle in FindObjectsByType<Collider>(FindObjectsSortMode.None))
+                    {
+                        if (obstacle.isTrigger) continue;
+                        var surface = obstacle.GetComponent<GeneratedGridClickSurface>();
+                        if (surface != null && !surface.IsPillarSurface) continue;
+                        safeHeight = Mathf.Max(safeHeight, obstacle.bounds.max.y);
+                    }
+                    targetHeight = safeHeight + minimumDistance + 2f;
+                    target.y = targetHeight;
+                    resolved = minimumDistance;
+                }
+            }
+            ResolvedDistance = resolved;
+            transform.SetPositionAndRotation(target + direction * resolved, rotation);
+        }
+
+        private bool CameraPositionClear(Vector3 point, float seaCeiling)
+        {
+            if (cameraWater == null && cameraWorld != null) cameraWater = cameraWorld.GetComponent<WaterGridGenerator>();
+            var waterFloor = cameraWater != null ? cameraWater.SampleSurfaceHeight(new Vector2(point.x,point.z),Time.time)+3f : seaCeiling;
+            if (point.y < waterFloor) return false;
+            var count = Physics.OverlapSphereNonAlloc(point, .7f, cameraOverlaps, ~0, QueryTriggerInteraction.Ignore);
+            for (var i = 0; i < count; i++)
+            {
+                var surface = cameraOverlaps[i].GetComponent<GeneratedGridClickSurface>();
+                if (surface != null && !surface.IsPillarSurface) continue;
+                return false;
+            }
+            // Non-convex terrain meshes do not reliably report an enclosed sphere.
+            count = Physics.RaycastNonAlloc(point + Vector3.up * 2000f, Vector3.down, cameraGroundHits, 2000f, ~0, QueryTriggerInteraction.Ignore);
+            for (var i = 0; i < count; i++)
+            {
+                var surface = cameraGroundHits[i].collider.GetComponent<GeneratedGridClickSurface>();
+                if (surface != null && surface.IsPillarSurface) return false;
+            }
+            return true;
         }
 
         private void SetGestureCursor(bool active)

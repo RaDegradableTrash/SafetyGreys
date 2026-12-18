@@ -158,6 +158,19 @@ public static class CameraWaterMotionAudit
         type.GetField("targetHorizontal", Private).SetValue(controller, origin);
         type.GetField("orbitYaw", Private).SetValue(controller, yaw);
         type.GetField("orbitPitch", Private).SetValue(controller, pitch);
+        type.GetField("targetHeight", Private).SetValue(controller, 300f);
+        foreach(var angle in new[]{-179f,-110f,-89f,-45f,0f,89f,110f,179f})
+        {
+            type.GetField("orbitPitch",Private).SetValue(controller,angle);
+            transform.Invoke(controller,null);
+            Require(controller.transform.position.y>=UnityEngine.Object.FindAnyObjectByType<WaterGridGenerator>().SampleSurfaceHeight(new Vector2(controller.transform.position.x,controller.transform.position.z),Time.time)+2.99f,"Free orbit stays above water at "+angle);
+        }
+        type.GetField("orbitPitch",Private).SetValue(controller,32f);
+        transform.Invoke(controller,null);
+        Require(Mathf.Abs(controller.ResolvedDistance-480f)<.01f,"Requested distance restores after obstruction clears");
+        type.GetField("targetHeight",Private).SetValue(controller,height);
+        type.GetField("orbitPitch",Private).SetValue(controller,pitch);
+        report += "free orbit collision/water clearance and distance restoration passed\n";
         report += "camera: 40 yaw/pitch/direction cases, constant Y, normalized diagonal, Shift 3x, console suppression passed\n";
     }
 
@@ -179,6 +192,13 @@ public static class CameraWaterMotionAudit
             horizontalError = Mathf.Max(horizontalError, Mathf.Abs(ocean[i].r-oceanLater[i].r), Mathf.Abs(ocean[i].b-oceanLater[i].b));
             colorError = Mathf.Max(colorError, Mathf.Abs(colorA[i].r-colorB[i].r), Mathf.Abs(colorA[i].g-colorB[i].g), Mathf.Abs(colorA[i].b-colorB[i].b));
         }
+        var waterSystem=UnityEngine.Object.FindAnyObjectByType<WaterGridGenerator>();
+        var zero=UnityEngine.Object.FindAnyObjectByType<PillarGridGenerator>();
+        var level=zero.transform.TransformPoint(Vector3.up*zero.WaterHeight).y;
+        var cpuError=0f;
+        foreach(var sample in oceanLater) cpuError=Mathf.Max(cpuError,Mathf.Abs(waterSystem.SampleSurfaceHeight(new Vector2(sample.r,sample.b),8)-level-sample.g));
+        Require(cpuError<.5f,"Camera CPU water sampling agrees with GPU: "+cpuError);
+        report+=$"Camera CPU/GPU water-height error={cpuError:F6}\n";
         Require(heightChange > .35f, "Noise swell visibly changes height");
         Require(gridError < .0001f && terrainError < .0001f, "Ocean/grid/terrain waterlines agree on GPU");
         Require(horizontalError == 0, "Water X/Z stays fixed");
