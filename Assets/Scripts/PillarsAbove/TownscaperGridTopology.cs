@@ -44,6 +44,7 @@ namespace PillarsAbove
     {
         private const float MinimumDissolvedQuadAngleDegrees = 42f;
         private const float MaximumDissolvedQuadDiagonalRatio = 2.15f;
+        public const float NearRightAngleTolerance = 12f;
 
         private sealed class Triangle
         {
@@ -111,6 +112,149 @@ namespace PillarsAbove
             Relax(data, yMin, yMax, relaxationIterations, relaxationStrength);
             RecalculateCentroids(data);
             return data;
+        }
+
+        public static TownscaperGridData GenerateNearRightAngleQuads(
+            int coarseColumns, int coarseRows, float yMin, float yMax, int seed)
+        {
+            var random = new System.Random(seed);
+            var xCoordinates = BuildSubdividedAxis(coarseColumns, random);
+            var yCoordinates = BuildSubdividedAxis(coarseRows, random);
+            var columns = xCoordinates.Length - 1;
+            var rows = yCoordinates.Length - 1;
+            var circumference = 2f * Mathf.PI;
+            var height = yMax - yMin;
+            var origin = (float)random.NextDouble() * circumference;
+            var data = new TownscaperGridData();
+
+            for (var row = 0; row <= rows; row++)
+            {
+                var v = yCoordinates[row];
+                for (var column = 0; column < columns; column++)
+                {
+                    var theta = WrapTheta(origin + xCoordinates[column] * circumference);
+                    data.Vertices.Add(new Vector2(theta, Mathf.Lerp(yMin, yMax, v)));
+
+                    if (row == rows) continue;
+                    var next = (column + 1) % columns;
+                    data.Quads.Add(new Quad
+                    {
+                        Id = data.Quads.Count,
+                        A = row * columns + column,
+                        B = row * columns + next,
+                        C = (row + 1) * columns + next,
+                        D = (row + 1) * columns + column
+                    });
+                }
+            }
+
+            WarpNearRightAngleGrid(data, columns, rows, yMin, yMax, random);
+            RecalculateCentroids(data);
+            return data;
+        }
+
+        private static void WarpNearRightAngleGrid(
+            TownscaperGridData data, int columns, int rows, float yMin, float yMax, System.Random random)
+        {
+            var circumference = 2f * Mathf.PI;
+            var height = yMax - yMin;
+            var scale = Mathf.Min(circumference, height);
+            var cellSize = Mathf.Min(circumference / columns, height / rows);
+            // Leave room for the final small changes in spacing.
+            var twistLimit = Mathf.Sin(9f * Mathf.Deg2Rad);
+            var finalLimit = Mathf.Sin((NearRightAngleTolerance - 0.1f) * Mathf.Deg2Rad);
+            var candidate = new Vector2[data.Vertices.Count];
+            var offsets = new Vector2[data.Vertices.Count];
+
+            // Alternate the direction of the bends across randomly offset neighborhoods.
+            // A logarithmic falloff keeps the core turning while spreading shear over the outer rows.
+            for (var patch = 0; patch < 9; patch++)
+            {
+                var column = patch % 3;
+                var row = patch / 3;
+                var centerX = circumference * (column + 0.15f + 0.7f * (float)random.NextDouble()) / 3f;
+                var centerY = yMin + height * (row + 0.30f + 0.4f * (float)random.NextDouble()) / 3f;
+                var radius = Mathf.Min(scale * (0.20f + 0.10f * (float)random.NextDouble()),
+                    Mathf.Min(centerY - yMin, yMax - centerY));
+                var core = radius * 0.12f;
+                var rotation = (patch % 2 == 0 ? 1f : -1f) * 65f * Mathf.Deg2Rad;
+
+                for (var i = 0; i < offsets.Length; i++)
+                {
+                    var point = data.Vertices[i];
+                    var delta = new Vector2(ShortestThetaDelta(centerX, point.x), point.y - centerY);
+                    var distance = delta.magnitude;
+                    var falloff = distance < radius ? Mathf.Log(radius / Mathf.Max(distance, core)) / Mathf.Log(radius / core) : 0f;
+                    // Store the local displacement before wrapping back into the periodic grid.
+                    var angle = rotation * Mathf.SmoothStep(0f, 1f, falloff);
+                    var sine = Mathf.Sin(angle);
+                    var cosine = Mathf.Cos(angle);
+                    offsets[i] = new Vector2(cosine * delta.x - sine * delta.y, sine * delta.x + cosine * delta.y) - delta;
+                }
+
+                ApplyBoundedWarp(data, offsets, candidate, twistLimit);
+            }
+
+            // A small shared-vertex perturbation varies neighboring cell sizes without a repeating 2-by-2 pattern.
+            for (var i = 0; i < offsets.Length; i++)
+            {
+                offsets[i] = i < columns || i >= rows * columns
+                    ? Vector2.zero
+                    : new Vector2((float)random.NextDouble() - 0.5f, (float)random.NextDouble() - 0.5f) * (0.18f * cellSize);
+            }
+            ApplyBoundedWarp(data, offsets, candidate, finalLimit);
+        }
+
+        private static void ApplyBoundedWarp(TownscaperGridData data, Vector2[] offsets, Vector2[] candidate, float angleLimit)
+        {
+            for (var step = 1f; step >= 0.03125f; step *= 0.5f)
+            {
+                for (var i = 0; i < candidate.Length; i++)
+                {
+                    var point = data.Vertices[i] + offsets[i] * step;
+                    candidate[i] = new Vector2(WrapTheta(point.x), point.y);
+                }
+
+                if (!HasNearRightAngles(data.Quads, candidate, angleLimit)) continue;
+                for (var i = 0; i < candidate.Length; i++) data.Vertices[i] = candidate[i];
+                return;
+            }
+        }
+
+        private static bool HasNearRightAngles(List<Quad> quads, Vector2[] vertices, float angleLimit)
+        {
+            foreach (var quad in quads)
+            {
+                for (var corner = 0; corner < 4; corner++)
+                {
+                    var center = vertices[quad.GetVertex(corner)];
+                    var next = vertices[quad.GetVertex((corner + 1) % 4)];
+                    var previous = vertices[quad.GetVertex((corner + 3) % 4)];
+                    var a = new Vector2(ShortestThetaDelta(center.x, next.x), next.y - center.y);
+                    var b = new Vector2(ShortestThetaDelta(center.x, previous.x), previous.y - center.y);
+                    var cross = a.x * b.y - a.y * b.x;
+                    if (cross <= 0f || Mathf.Abs(Vector2.Dot(a, b)) > angleLimit * Mathf.Sqrt(a.sqrMagnitude * b.sqrMagnitude))
+                        return false;
+                }
+            }
+            return true;
+        }
+
+        private static float[] BuildSubdividedAxis(int coarseCount, System.Random random)
+        {
+            var axis = new float[2 * coarseCount + 1];
+            for (var i = 0; i < coarseCount; i++)
+            {
+                var start = axis[2 * i];
+                var width = 0.76f + 0.48f * (float)random.NextDouble();
+                var split = 0.44f + 0.12f * (float)random.NextDouble();
+                axis[2 * i + 1] = start + width * split;
+                axis[2 * i + 2] = start + width;
+            }
+
+            var length = axis[axis.Length - 1];
+            for (var i = 1; i < axis.Length; i++) axis[i] /= length;
+            return axis;
         }
 
         private static List<Triangle> BuildTriangularLattice(

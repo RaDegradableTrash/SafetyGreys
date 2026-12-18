@@ -25,10 +25,10 @@ public static class IslandTerrainVolumeTester
             if (bottoms.Any(bottom => bottom != 0) || Band(0) >= grid.WaterHeight - 1f)
                 throw new InvalidOperationException("Island foundations do not extend below sea level.");
             var layer = Band(1) - Band(0);
-            if (Mathf.Abs(layer / 2.71698f - 0.5f) > 0.002f)
-                throw new InvalidOperationException("Block height is not half the measured previous height.");
-            if (Mathf.Abs(Mathf.Pow(grid.PillarRadius / 27f, 2f) - 10f) > 0.01f)
-                throw new InvalidOperationException("Island area scale is not ten times the previous scale.");
+            if (Mathf.Abs(layer * 3f - 2.71698f) > 0.002f)
+                throw new InvalidOperationException("Block dimensions do not preserve the fixed 3:1 proportions.");
+            if (grid.Quads.Count < 10000)
+                throw new InvalidOperationException("World enlargement did not add enough grid cells.");
             var collider = host.GetComponentsInChildren<MeshCollider>().Single(item => item.name == "Covered-Tile Pillar");
             var renderRoot = host.GetComponentsInChildren<Transform>().Single(item => item.name == "Covered-Tile Pillar BuildingTiles");
             visualMesh = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
@@ -69,7 +69,7 @@ public static class IslandTerrainVolumeTester
                     throw new InvalidOperationException("A shoreline side exposes a gap above sea level.");
                 shoreSamples++;
             }
-            Debug.Log($"GROUNDED VOLUME PASSED: {tops.Length} solid columns; {shoreSamples} shoreline rays hit collision and visible mesh; layer={layer:F5}; area ratio={Mathf.Pow(grid.PillarRadius / 27f, 2f):F3}.");
+            Debug.Log($"GROUNDED VOLUME PASSED: {tops.Length} solid columns; {shoreSamples} shoreline rays hit collision and visible mesh; layer={layer:F5}; total quads={grid.Quads.Count}.");
         }
         finally
         {

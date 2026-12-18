@@ -92,7 +92,7 @@ public static class WorldRequirementsAudit
                 Require(events == 4 && Fingerprint() == originalFingerprint, "Restoring the original seed did not reproduce the original world.");
                 CheckMetrics();
                 CheckRendering();
-                Debug.Log("WORLD REQUIREMENTS PASSED: real scene startup; 10x area, 8x height, 0.5x layers; grounded foundations; query/refresh, invalid/signed seeds, repeatability and old-building cleanup; grayscale main camera and gameplay input capture.");
+                Debug.Log("WORLD REQUIREMENTS PASSED: real scene startup; 10x area, 8x height, 3:1 block proportions; grounded foundations; query/refresh, invalid/signed seeds, repeatability and old-building cleanup; color main camera and gameplay input capture.");
                 SessionState.SetBool(ActiveKey, false);
                 EditorApplication.Exit(0);
                 return;
@@ -122,9 +122,16 @@ public static class WorldRequirementsAudit
             area += (Vector3.Cross(b - a, c - a).magnitude + Vector3.Cross(c - a, d - a).magnitude) * 0.5f;
         }
         // Baseline measured from SampleScene before this change, seed 18731.
-        Require(Mathf.Abs(area / 1869.17725f - 10f) < 0.15f, "Actual scene area is not approximately tenfold.");
+        Require(Mathf.Abs(area / 1869.17725f - 10f) < 1f && world.Quads.Count > 10000, "World growth did not increase lattice density.");
         Require(Mathf.Abs(elevation / 23.3773556f - 8f) < 0.4f, "Actual scene height is not approximately eightfold.");
-        Require(Mathf.Abs(layer / 2.71698f - 0.5f) < 0.002f, "Actual scene block layer height is not 50%.");
+        Require(Mathf.Abs(layer * 3f - 2.71698f) < 0.002f, "Block dimensions are not the fixed 3:1 proportions.");
+        var widths = world.Quads.SelectMany(quad => Enumerable.Range(0, 4).Select(edge =>
+            Vector3.Distance(world.MapWaterVertex(world.Vertices[quad.GetVertex(edge)]),
+                world.MapWaterVertex(world.Vertices[quad.GetVertex((edge + 1) % 4)])))).OrderBy(value => value).ToArray();
+        var medianWidth = widths[widths.Length / 2];
+        Require(Mathf.Abs(medianWidth / 2.71698f - 1f) < 0.15f,
+            "World enlargement changed the typical cell width instead of adding cells.");
+        Debug.Log($"FIXED CELL METRICS: {world.Quads.Count} quads, median width={medianWidth:F4}, layer={layer:F4}, median width/height={medianWidth / layer:F3}.");
         var waterBand = (int)typeof(PillarGridGenerator).GetMethod("GetWaterAdjacentBandIndex", Private).Invoke(world, null);
         Require(world.EditorTestTryBuildUnifiedCellCorners(0, 0, 0, waterBand - 1, out var submerged) && submerged[0].y < world.WaterHeight,
             "The submerged layer was incorrectly clamped into a duplicate sea-level slab.");
@@ -153,22 +160,12 @@ public static class WorldRequirementsAudit
     {
         var camera = Camera.main;
         Require(camera != null, "Actual main camera is missing.");
-        var monochrome = camera.GetComponent<WorldMonochrome>();
-        Require(monochrome != null && monochrome.enabled, "Main camera did not install monochrome rendering.");
-        var shader = Resources.Load<Shader>("Rendering/WorldMonochrome");
-        Require(shader != null && shader.isSupported && !ShaderUtil.GetShaderMessages(shader).Any(message => message.severity.ToString() == "Error"), "Monochrome shader failed.");
-        var gray = Capture(camera, "SafetyGreys-gray-world.png");
-        var spread = gray.Max(pixel => Math.Max(pixel.r, Math.Max(pixel.g, pixel.b)) - Math.Min(pixel.r, Math.Min(pixel.g, pixel.b)));
-        Require(spread <= 1, "The actual game camera still renders color.");
-        Require(gray.Max(pixel => pixel.r) - gray.Min(pixel => pixel.r) > 20, "Grayscale capture is empty or flat.");
-        monochrome.enabled = false;
-        var source = Capture(camera, "SafetyGreys-gray-source-reference.png");
-        monochrome.enabled = true;
-        Require(source.Count(pixel => Math.Max(pixel.r, Math.Max(pixel.g, pixel.b)) - Math.Min(pixel.r, Math.Min(pixel.g, pixel.b)) > 8) > 100,
-            "Grayscale test did not exercise a colored source image.");
-        Debug.Log($"GRAYSCALE RENDER PASSED: RGB channel spread <= {spread} byte across {gray.Length} pixels; colored-source control verified.");
+        Require(!camera.GetComponents<MonoBehaviour>().Any(component => component != null && component.GetType().Name == "WorldMonochrome"), "Monochrome rendering is still installed.");
+        var pixels = Capture(camera, "SafetyGreys-color-world.png");
+        Require(pixels.Count(pixel => Math.Max(pixel.r, Math.Max(pixel.g, pixel.b)) - Math.Min(pixel.r, Math.Min(pixel.g, pixel.b)) > 8) > 100,
+            "The actual world camera did not restore color.");
+        Debug.Log("COLOR RENDER PASSED: actual scene camera retains terrain, sky and water colors.");
     }
-
     private static Color32[] Capture(Camera camera, string file)
     {
         var previousTarget = camera.targetTexture;

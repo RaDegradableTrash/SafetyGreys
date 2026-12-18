@@ -60,7 +60,6 @@ namespace PillarsAbove
             controlledCamera.fieldOfView = 36f;
             controlledCamera.nearClipPlane = 0.1f;
             controlledCamera.farClipPlane = 2000f;
-            if (GetComponent<WorldMonochrome>() == null) gameObject.AddComponent<WorldMonochrome>();
         }
 
         private void LateUpdate()

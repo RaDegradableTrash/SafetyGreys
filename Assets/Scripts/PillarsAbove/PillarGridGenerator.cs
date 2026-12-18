@@ -10,6 +10,7 @@ namespace PillarsAbove
     public sealed partial class PillarGridGenerator : MonoBehaviour
     {
         [Header("Global Townscaper lattice")]
+        [SerializeField] private bool useNearRightAngleGrid;
         [SerializeField, Min(4)] private int nodesPerRing = 18;
         [SerializeField, Min(3)] private int yLevels = 11;
         [SerializeField] private float yMin = -3.1f;
@@ -26,15 +27,17 @@ namespace PillarsAbove
         [Tooltip("Approximate world-space radius after the selected tile footprint is scaled.")]
         [UnityEngine.Serialization.FormerlySerializedAs("pillarWorldRadius")]
         [SerializeField, Min(0.1f)] private float baseIslandRadius = 9f;
-        [SerializeField, Min(0.1f)] private float islandHorizontalScale = 9.486833f;
+        [SerializeField, Min(0.1f)] private float islandHorizontalScale = 10.6885f;
         [SerializeField, Min(0.1f)] private float islandVerticalScale = 20.64f;
         [SerializeField, Min(0.05f)] private float blockLayerHeight = 1.35849f;
+        [SerializeField, Range(1f, 8f)] private float blockWidthToHeight = 3f;
+        [SerializeField, Min(0.1f)] private float cellWorldWidth = 2.71698f;
         private float pillarWorldRadius => baseIslandRadius * islandHorizontalScale;
         [SerializeField, Min(0.1f)] private float pillarHeight = 6f;
         [SerializeField, Min(1f)] private float pillarHeightMultiplier = 10f;
         [SerializeField] private float waterHeight = -3f;
         [SerializeField, Min(1)] private int pillarVerticalBands = 36;
-        [SerializeField, Min(1)] private int waterTileRepeat = 11;
+        [SerializeField, Min(1)] private int waterTileRepeat = 3;
         [SerializeField, Min(0)] private int waterUniformRelaxationIterations = 36;
         [SerializeField, Range(0f, 1f)] private float waterUniformRelaxationStrength = 0.24f;
         [SerializeField, Range(0.01f, 0.35f)] private float waterUniformIrregularity = 0.22f;
@@ -267,9 +270,14 @@ namespace PillarsAbove
             }
 
             // Start with roughly equilateral triangles before pairing and subdividing them.
-            var triangleRowHeight = Mathf.PI * 2f / nodesPerRing * Mathf.Sqrt(3f) * 0.5f;
+            var worldScale = pillarWorldRadius / Mathf.Max(0.0001f, pillarRadius);
+            var latticeColumns = Mathf.Clamp(Mathf.RoundToInt(2f * Mathf.PI * worldScale / (2f * cellWorldWidth)), 4, 512);
+            var latticeRows = Mathf.Max(2, Mathf.RoundToInt((yMax - yMin) * worldScale / (2f * cellWorldWidth)));
+            var triangleRowHeight = Mathf.PI * 2f / latticeColumns * Mathf.Sqrt(3f) * 0.5f;
             // Use an even number of intervals so the stagger matches at both tiled boundaries.
             yLevels = 2 * Mathf.Max(1, Mathf.RoundToInt((yMax - yMin) / (2f * triangleRowHeight))) + 1;
+            nodesPerRing = latticeColumns;
+            if (useNearRightAngleGrid) yLevels = latticeRows + 1;
 
             if (waterGenerator == null)
             {
@@ -281,28 +289,27 @@ namespace PillarsAbove
             }
 
             meshVertexCache.Clear();
-            gridData = waterGenerator.GenerateGlobalTownscaperGrid(
-                nodesPerRing,
-                yLevels,
-                yMin,
-                yMax,
-                edgeDissolution,
-                randomSeed,
-                relaxationIterations,
-                relaxationStrength);
+            gridData = useNearRightAngleGrid
+                ? TownscaperGridTopology.GenerateNearRightAngleQuads(latticeColumns, latticeRows, yMin, yMax, randomSeed)
+                : waterGenerator.GenerateGlobalTownscaperGrid(
+                    latticeColumns, yLevels, yMin, yMax, edgeDissolution, randomSeed,
+                    relaxationIterations, relaxationStrength);
             ClearRuntimePlacements();
             HideActiveCellOutline();
             ClearActiveCellOutlineCache();
             hasCachedBaseWaterTileBounds = false;
             Vertices = gridData.Vertices;
             Quads = gridData.Quads;
-            PartitionAfterRelaxation();
-            ExtractSharedBoundaryEdges();
-            RelaxAcuteWaterCorners();
-            RelaxWaterQuadUniformity();
-            RelaxWaterEdgeLengths();
-            RelaxWaterQuadAngles();
-            TownscaperGridTopology.RecalculateCentroids(gridData);
+            if (!useNearRightAngleGrid)
+            {
+                PartitionAfterRelaxation();
+                ExtractSharedBoundaryEdges();
+                RelaxAcuteWaterCorners();
+                RelaxWaterQuadUniformity();
+                RelaxWaterEdgeLengths();
+                RelaxWaterQuadAngles();
+                TownscaperGridTopology.RecalculateCentroids(gridData);
+            }
             PartitionAfterRelaxation();
             ExtractSharedBoundaryEdges();
             FitPillarVerticalBandsToSurfaceCells();
@@ -946,7 +953,8 @@ namespace PillarsAbove
 
         private void FitPillarVerticalBandsToSurfaceCells()
         {
-            // Vertical resolution is independent of horizontal grid size and seed.
+            // Keep a consistent block proportion when the island footprint changes.
+            blockLayerHeight = cellWorldWidth / Mathf.Max(1f, blockWidthToHeight);
             var span = island.Terraces
                 ? island.Normalized().Relief * islandVerticalScale + blockLayerHeight * 8f
                 : EffectivePillarHeight;
@@ -7312,10 +7320,13 @@ namespace PillarsAbove
             {
                 throw new InvalidOperationException("Boolean partition did not create a shared pillar/water seam.");
             }
-            if (gridData.DissolvedRhombusCount == 0 || gridData.RemainingTriangleCount == 0 ||
-                Quads.Count != gridData.DissolvedRhombusCount * 4 + gridData.RemainingTriangleCount * 3)
+            var expectedQuadCount = useNearRightAngleGrid
+                ? 4 * nodesPerRing * (yLevels - 1)
+                : gridData.DissolvedRhombusCount * 4 + gridData.RemainingTriangleCount * 3;
+            if (Quads.Count != expectedQuadCount ||
+                (!useNearRightAngleGrid && (gridData.DissolvedRhombusCount == 0 || gridData.RemainingTriangleCount == 0)))
             {
-                throw new InvalidOperationException("Townscaper dissolution/subdivision did not produce the expected triangle and rhombus quads.");
+                throw new InvalidOperationException("Grid subdivision did not produce the expected number of quads.");
             }
 
             for (var quadIndex = 0; quadIndex < PillarQuads.Count; quadIndex++)
@@ -7358,6 +7369,13 @@ namespace PillarsAbove
             float minimumPillarAngle;
             float maximumPillarAngle;
             CalculateAngleRange(PillarQuads, out minimumPillarAngle, out maximumPillarAngle);
+            if (useNearRightAngleGrid &&
+                (Mathf.Min(minimumWaterAngle, minimumPillarAngle) < 90f - TownscaperGridTopology.NearRightAngleTolerance ||
+                 Mathf.Max(maximumWaterAngle, maximumPillarAngle) > 90f + TownscaperGridTopology.NearRightAngleTolerance ||
+                 verticalTileBoundaryError > 0.0001f))
+            {
+                throw new InvalidOperationException("The near-right-angle grid exceeded its angle or boundary alignment tolerance.");
+            }
             const float diagnosticAcuteAngle = 60f;
             var acuteCornerCount = CountWaterCornersBelow(diagnosticAcuteAngle);
             var acutePillarCornerCount = CountCornersBelow(PillarQuads, diagnosticAcuteAngle);
