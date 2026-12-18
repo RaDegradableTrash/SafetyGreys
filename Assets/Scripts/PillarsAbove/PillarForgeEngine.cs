@@ -937,7 +937,6 @@ namespace PillarsAbove
             material.SetColor("_MidColor", new Color(0.035f, 0.17f, 0.25f, 1f));
             material.SetColor("_DeepColor", new Color(0.035f, 0.17f, 0.25f, 1f));
             material.SetColor("_HorizonColor", new Color(0.30f, 0.38f, 0.42f, 1f));
-            material.SetColor("_FarWaterColor", new Color(0.50f, 0.51f, 0.51f, 1f));
             material.SetColor("_DiffuseTint", new Color(0.17f, 0.22f, 0.25f, 1f));
             material.SetColor("_ShoreRippleColor", new Color(0.36f, 0.45f, 0.47f, 1f));
             material.SetFloat("_Alpha", 1f);
@@ -961,8 +960,6 @@ namespace PillarsAbove
             material.SetFloat("_DiffuseStrength", 0.32f);
             material.SetFloat("_FresnelPower", 3.2f);
             material.SetFloat("_DepthColorRange", 28f);
-            material.SetFloat("_FarFogStart", 360f);
-            material.SetFloat("_FarFogEnd", 1500f);
             material.renderQueue = renderQueue;
         }
 

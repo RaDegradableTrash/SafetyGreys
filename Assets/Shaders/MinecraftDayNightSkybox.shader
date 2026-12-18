@@ -4,6 +4,8 @@ Shader "Cementery/Skybox/MinecraftDayNight"
     {
         _SkyTint ("Sky Tint", Color) = (0.53, 0.72, 1, 1)
         _GroundColor ("Ground Color", Color) = (0.42, 0.45, 0.5, 1)
+        _HazeColor ("Horizon Haze Color", Color) = (0.55, 0.65, 0.70, 1)
+        _HazeStrength ("Horizon Haze Strength", Range(0, 1)) = 0
         _SunColor ("Sun Color", Color) = (1, 0.956, 0.84, 1)
         _Exposure ("Exposure", Range(0, 8)) = 1
         _AtmosphereThickness ("Atmosphere Thickness", Range(0, 5)) = 1
@@ -31,6 +33,8 @@ Shader "Cementery/Skybox/MinecraftDayNight"
 
             fixed4 _SkyTint;
             fixed4 _GroundColor;
+            fixed4 _HazeColor;
+            float _HazeStrength;
             fixed4 _SunColor;
             float _Exposure;
             float _AtmosphereThickness;
@@ -87,6 +91,9 @@ Shader "Cementery/Skybox/MinecraftDayNight"
                 float3 col = gradient + _SunColor.rgb * sunDisk;
                 col += _GodrayTint.rgb * godray;
                 col *= _Exposure;
+                // The fogged ocean and lower sky meet at one atmospheric color.
+                float haze = 1.0 - smoothstep(0.02, 0.30, viewDir.y);
+                col = lerp(col, _HazeColor.rgb, haze * _HazeStrength);
 
                 return fixed4(col, 1.0);
             }

@@ -128,21 +128,21 @@ public class DayNightSkyboxController : MonoBehaviour
 
     [Range(0f, 2f)] public float ambientIntensity = 0.74f;
     public bool controlFog = true;
-    public Color dayFog = new Color(0.48f, 0.56f, 0.64f, 1f);
+    public Color dayFog = new Color(0.55f, 0.65f, 0.70f, 1f);
     public Color nightFog = new Color(0.05f, 0.08f, 0.16f, 1f);
     public bool controlFogShape = true;
     [Range(0f, 0.03f)] public float dayFogDensity = 0.00045f;
     [Range(0f, 0.03f)] public float duskFogDensity = 0.0012f;
     [Range(0f, 0.03f)] public float nightFogDensity = 0.0022f;
     [Range(0f, 0.03f)] public float dawnFogDensity = 0.0015f;
-    [Min(0f)] public float dayFogStartDistance = 130f;
-    [Min(0f)] public float duskFogStartDistance = 18f;
-    [Min(0f)] public float nightFogStartDistance = 45f;
-    [Min(0f)] public float dawnFogStartDistance = 14f;
-    [Min(10f)] public float dayFogEndDistance = 520f;
-    [Min(10f)] public float duskFogEndDistance = 170f;
-    [Min(10f)] public float nightFogEndDistance = 260f;
-    [Min(10f)] public float dawnFogEndDistance = 145f;
+    [Min(0f)] public float dayFogStartDistance = 180f;
+    [Min(0f)] public float duskFogStartDistance = 130f;
+    [Min(0f)] public float nightFogStartDistance = 90f;
+    [Min(0f)] public float dawnFogStartDistance = 130f;
+    [Min(10f)] public float dayFogEndDistance = 1100f;
+    [Min(10f)] public float duskFogEndDistance = 850f;
+    [Min(10f)] public float nightFogEndDistance = 650f;
+    [Min(10f)] public float dawnFogEndDistance = 850f;
 
     [Header("Reflections")]
     public bool controlReflection = true;
@@ -514,10 +514,13 @@ public class DayNightSkyboxController : MonoBehaviour
             source = new Material(procedural);
         }
 
-        _runtimeSkybox = new Material(source)
+        var islandSkyShader = softIslandLighting && skyboxTemplate == null && source.shader.name == "Skybox/Procedural"
+            ? Shader.Find("Cementery/Skybox/MinecraftDayNight") : null;
+        _runtimeSkybox = new Material(islandSkyShader != null ? islandSkyShader : source.shader)
         {
             name = "Runtime_DayNightSkybox"
         };
+        if (islandSkyShader == null) _runtimeSkybox.CopyPropertiesFromMaterial(source);
         CacheSkyboxProperties();
 
         RenderSettings.skybox = _runtimeSkybox;
@@ -911,11 +914,18 @@ public class DayNightSkyboxController : MonoBehaviour
                 fogCol = Color.Lerp(fogCol, coolFog * fogCol * 1.2f, cloudCoverageFactor * 0.4f);
             }
             RenderSettings.fogColor = fogCol;
+            if (_runtimeSkybox != null && _runtimeSkybox.HasProperty("_HazeColor"))
+            {
+                _runtimeSkybox.SetColor("_HazeColor", fogCol);
+                _runtimeSkybox.SetFloat("_HazeStrength", softIslandLighting ? 1f : 0f);
+            }
 
             if (controlFogShape)
             {
                 RenderSettings.fog = true;
-                RenderSettings.fogMode = FogMode.ExponentialSquared;
+                // Linear distance fog leaves nearby material colors intact. The
+                // density-based mode ignores start/end distances and veils closeups.
+                RenderSettings.fogMode = softIslandLighting ? FogMode.Linear : FogMode.ExponentialSquared;
                 RenderSettings.fogDensity = BlendDayNightPhase(dayFogDensity, nightFogDensity, dawnFogDensity, duskFogDensity, daylight, night, twilight, isDawn);
                 RenderSettings.fogStartDistance = BlendDayNightPhase(dayFogStartDistance, nightFogStartDistance, dawnFogStartDistance, duskFogStartDistance, daylight, night, twilight, isDawn);
                 RenderSettings.fogEndDistance = BlendDayNightPhase(dayFogEndDistance, nightFogEndDistance, dawnFogEndDistance, duskFogEndDistance, daylight, night, twilight, isDawn);

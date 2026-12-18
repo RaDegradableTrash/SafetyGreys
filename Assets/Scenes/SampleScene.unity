@@ -14,12 +14,12 @@ OcclusionCullingSettings:
 RenderSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 9
-  m_Fog: 0
-  m_FogColor: {r: 0.5, g: 0.5, b: 0.5, a: 1}
-  m_FogMode: 3
+  m_Fog: 1
+  m_FogColor: {r: 0.55, g: 0.65, b: 0.70, a: 1}
+  m_FogMode: 1
   m_FogDensity: 0.01
-  m_LinearFogStart: 0
-  m_LinearFogEnd: 300
+  m_LinearFogStart: 180
+  m_LinearFogEnd: 1100
   m_AmbientSkyColor: {r: 0.212, g: 0.227, b: 0.259, a: 1}
   m_AmbientEquatorColor: {r: 0.114, g: 0.125, b: 0.133, a: 1}
   m_AmbientGroundColor: {r: 0.047, g: 0.043, b: 0.035, a: 1}
@@ -3171,7 +3171,7 @@ MonoBehaviour:
   baseIslandRadius: 9
   islandHorizontalScale: 10.6885
   islandVerticalScale: 20.64
-  blockWidthToHeight: 3
+  blockWidthToHeight: 2
   cellWorldWidth: 2.71698
   relaxationIterations: 9
 --- !u!33 &8852704531547489558

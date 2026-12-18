@@ -6,7 +6,6 @@ Shader "PillarsAbove/OceanFoam"
         _MidColor ("Water Color Mid", Color) = (0.035, 0.17, 0.25, 1)
         _DeepColor ("Water Color Deep", Color) = (0.035, 0.17, 0.25, 1)
         _HorizonColor ("Soft Reflection", Color) = (0.30, 0.38, 0.42, 1)
-        _FarWaterColor ("Far Water Haze", Color) = (0.50, 0.51, 0.51, 1)
         _DiffuseTint ("Diffuse Tint", Color) = (0.17, 0.22, 0.25, 1)
         _ShoreRippleColor ("Shore Ripple Color", Color) = (0.36, 0.45, 0.47, 1)
         _CloudReflectionColor ("Cloud Reflection Color", Color) = (0.76, 0.84, 0.86, 1)
@@ -49,8 +48,6 @@ Shader "PillarsAbove/OceanFoam"
         _ShadowStrength ("Realtime Shadow Strength", Range(0, 1)) = 0.78
         _FresnelPower ("Fresnel Power", Range(1, 8)) = 3.2
         _DepthColorRange ("Depth Color Range", Range(2, 80)) = 28
-        _FarFogStart ("Far Water Fog Start", Range(20, 600)) = 170
-        _FarFogEnd ("Far Water Fog End", Range(80, 3000)) = 600
     }
 
     SubShader
@@ -78,7 +75,6 @@ Shader "PillarsAbove/OceanFoam"
             fixed4 _MidColor;
             fixed4 _DeepColor;
             fixed4 _HorizonColor;
-            fixed4 _FarWaterColor;
             fixed4 _DiffuseTint;
             fixed4 _ShoreRippleColor;
             fixed4 _CloudReflectionColor;
@@ -123,8 +119,6 @@ Shader "PillarsAbove/OceanFoam"
             float _ShadowStrength;
             float _FresnelPower;
             float _DepthColorRange;
-            float _FarFogStart;
-            float _FarFogEnd;
 
             sampler2D _CameraDepthTexture;
             static const float TwoPi = 6.28318530718;
@@ -473,12 +467,8 @@ Shader "PillarsAbove/OceanFoam"
                 waterColor = lerp(waterColor, _ShoreRippleColor.rgb, shoreRipple * 0.32);
                 waterColor = lerp(waterColor, _FoamColor.rgb, foam * 0.36 + shoreBloomRings * 0.18);
 
-                // Keep the ocean base color consistent. Only camera-distance haze
-                // lifts the far water toward a soft neutral grey-white horizon.
-                float cameraDistance = distance(_WorldSpaceCameraPos.xyz, i.worldPosition);
-                float farFog = smoothstep(_FarFogStart, max(_FarFogStart + 1.0, _FarFogEnd), cameraDistance);
-                waterColor = lerp(waterColor, _FarWaterColor.rgb, farFog * 0.62);
-
+                // Share scene distance fog with land and buildings; do not paint
+                // a separate grey veil into the ocean's own color.
                 float alpha = saturate(_Alpha + fresnel * 0.015 + foam * 0.02);
                 fixed4 outputColor = fixed4(waterColor, alpha);
                 UNITY_APPLY_FOG(i.fogCoord, outputColor);

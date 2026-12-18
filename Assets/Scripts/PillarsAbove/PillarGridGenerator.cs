@@ -30,7 +30,7 @@ namespace PillarsAbove
         [SerializeField, Min(0.1f)] private float islandHorizontalScale = 10.6885f;
         [SerializeField, Min(0.1f)] private float islandVerticalScale = 20.64f;
         [SerializeField, Min(0.05f)] private float blockLayerHeight = 1.35849f;
-        [SerializeField, Range(1f, 8f)] private float blockWidthToHeight = 3f;
+        [SerializeField, Range(1f, 8f)] private float blockWidthToHeight = 2f;
         [SerializeField, Min(0.1f)] private float cellWorldWidth = 2.71698f;
         private float pillarWorldRadius => baseIslandRadius * islandHorizontalScale;
         [SerializeField, Min(0.1f)] private float pillarHeight = 6f;
@@ -63,7 +63,7 @@ namespace PillarsAbove
         [SerializeField, Min(0.001f)] private float pillarGridLineWidth = 0.018f;
         [SerializeField] private Color pillarHighlightGridColor = new Color(1f, 1f, 1f, 0.45f);
         [SerializeField, Min(0.001f)] private float pillarHighlightGridLineWidth = 0.012f;
-        [SerializeField] private Color buildingPlacementColor = new Color(0.82f, 0.82f, 0.78f, 1f);
+        [SerializeField] private Color buildingPlacementColor = new Color(0.91f, 0.79f, 0.61f, 1f);
         [SerializeField] private Color occupiedTileVisualColor = new Color(0.98f, 0.88f, 0.50f, 1f);
         [SerializeField, Min(0.001f)] private float placementSurfaceOffset = 0.025f;
         [SerializeField, Range(0.2f, 2f)] private float placementDepthScale = 1f;
@@ -7817,9 +7817,9 @@ namespace PillarsAbove
             material.SetFloat("_WetFadeDistance", 1.8f);
             material.SetFloat("_WaterEdgeSink", WaterGridGenerator.PillarWaterEdgeSink);
             material.SetFloat("_IslandPalette", island.Terraces ? 1f : 0f);
-            material.SetColor("_SandColor", new Color(0.82f, 0.78f, 0.69f));
-            material.SetColor("_GrassColor", new Color(0.59f, 0.63f, 0.52f));
-            material.SetColor("_CliffColor", new Color(0.64f, 0.58f, 0.51f));
+            material.SetColor("_SandColor", new Color(0.78f, 0.66f, 0.44f));
+            material.SetColor("_GrassColor", new Color(0.39f, 0.54f, 0.30f));
+            material.SetColor("_CliffColor", new Color(0.53f, 0.42f, 0.30f));
             if (island.Terraces)
             {
                 material.SetColor("_StoneSpecular", new Color(0.025f, 0.025f, 0.025f));
