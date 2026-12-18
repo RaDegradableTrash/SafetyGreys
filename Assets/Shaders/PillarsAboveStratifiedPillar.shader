@@ -43,6 +43,7 @@ Shader "PillarsAbove/StratifiedPillar"
         CGPROGRAM
         #pragma surface surf IslandDiffuse fullforwardshadows addshadow noambient
         #pragma target 3.0
+        #include "PillarsAboveLighting.cginc"
 
         fixed4 _BottomColor;
         fixed4 _MiddleColor;
@@ -162,7 +163,7 @@ Shader "PillarsAbove/StratifiedPillar"
 
             o.Albedo = stoneColor;
             o.Emission = stoneColor * lerp(_IslandGroundLight.rgb, _IslandSkyLight.rgb,
-                saturate(normalize(IN.worldNormal).y * 0.5 + 0.5));
+                saturate(normalize(IN.worldNormal).y * 0.5 + 0.5)) * IslandAmbientFaceWeight(IN.worldNormal);
             o.Specular = 0;
             o.Gloss = 0;
             o.Alpha = 1.0;

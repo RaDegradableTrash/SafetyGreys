@@ -36,6 +36,7 @@ Shader "PillarsAbove/BuildingTileFlat"
             #include "UnityCG.cginc"
             #include "Lighting.cginc"
             #include "AutoLight.cginc"
+            #include "PillarsAboveLighting.cginc"
 
             struct appdata
             {
@@ -95,6 +96,7 @@ Shader "PillarsAbove/BuildingTileFlat"
                 // now come from the same scene lights and sky illumination.
                 half wrapped = saturate((ndl + 0.25) / 1.25);
                 half3 sky = lerp(_IslandGroundLight.rgb, _IslandSkyLight.rgb, saturate(flatN.y * 0.5 + 0.5));
+                sky *= IslandAmbientFaceWeight(flatN);
                 half3 col = _Color.rgb * (sky + _LightColor0.rgb * wrapped * atten * 0.65);
 
                 UNITY_APPLY_FOG(i.fogCoord, col);
