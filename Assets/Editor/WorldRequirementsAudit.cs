@@ -1,0 +1,202 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using PillarsAbove;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+
+[InitializeOnLoad]
+public static class WorldRequirementsAudit
+{
+    private const string ActiveKey = "SafetyGreys.WorldRequirementsAudit";
+    private static int stage, lastFrame, events;
+    private static PillarGridGenerator world;
+    private static WorldCommandConsole console;
+    private static string originalFingerprint, refreshedFingerprint;
+    private static int originalSeed;
+    private static readonly BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+
+    static WorldRequirementsAudit() { EditorApplication.update += Tick; }
+
+    [MenuItem("Tools/Pillars Above/Test World Commands And Rendering")]
+    public static void Run()
+    {
+        if (EditorApplication.isPlaying) throw new InvalidOperationException("Run this audit outside Play mode.");
+        EditorSceneManager.OpenScene("Assets/Scenes/SampleScene.unity");
+        SessionState.SetBool(ActiveKey, true);
+        EditorApplication.EnterPlaymode();
+    }
+
+    private static void Tick()
+    {
+        if (!SessionState.GetBool(ActiveKey, false) || !EditorApplication.isPlaying) return;
+        if (Time.frameCount <= lastFrame + 8) return;
+        try
+        {
+            if (stage == 0)
+            {
+                world = UnityEngine.Object.FindAnyObjectByType<PillarGridGenerator>();
+                Require(world != null, "Actual scene did not create its world.");
+                console = world.GetComponent<WorldCommandConsole>();
+                Require(console != null, "Actual scene did not install its command console.");
+                CheckMetrics();
+                originalSeed = world.IslandSeed;
+                originalFingerprint = Fingerprint();
+                world.IslandGenerated += () => events++;
+                console.Open();
+                Require(WorldCommandConsole.IsOpen, "Opening the console did not capture gameplay input.");
+                console.SubmitCommand("/seed");
+                Require(console.LastResponse == "Seed: " + originalSeed && !WorldCommandConsole.IsOpen,
+                    "Seed query/submit UI did not report the current seed and close.");
+                foreach (var invalid in new[] { "/seed refresh", "/seed refresh nope", "/seed refresh 2147483648", "/seed refresh 1 extra", "/unknown" })
+                {
+                    console.SubmitCommand(invalid);
+                    Require(events == 0 && world.IslandSeed == originalSeed && Fingerprint() == originalFingerprint,
+                        "Invalid input regenerated or changed the world.");
+                }
+                var highest = Enumerable.Range(0, world.PillarQuads.Count).Select(world.GetIslandSurfaceCenter).OrderByDescending(point => point.y).First();
+                var ray = new Ray(highest + Vector3.up * 20f, Vector3.down);
+                Require(world.EditorTestPlaceFromWorldRay(ray, out _, out _) != null, "Scaled terrain rejected a player building.");
+                Require(world.GetComponentsInChildren<GeneratedPlacedCellSurface>(true).Length > 0, "Placement fixture is missing.");
+                console.SubmitCommand("/seed refresh 12345");
+                Require(world.IslandSeed == 12345 && events == 1 && console.LastResponse.Contains("12345"), "Refresh command failed.");
+                stage = 1;
+            }
+            else if (stage == 1)
+            {
+                Require(world.GetComponentsInChildren<GeneratedPlacedCellSurface>(true).Length == 0, "Refresh retained player buildings from the old world.");
+                refreshedFingerprint = Fingerprint();
+                Require(refreshedFingerprint != originalFingerprint, "A different seed generated the same terrain.");
+                CheckFoundation();
+                console.SubmitCommand("/seed refresh 12345");
+                stage = 2;
+            }
+            else if (stage == 2)
+            {
+                Require(events == 2 && refreshedFingerprint == Fingerprint(), "Same-seed refresh was not deterministic.");
+                console.SubmitCommand("/seed refresh -42");
+                stage = 3;
+            }
+            else if (stage == 3)
+            {
+                Require(events == 3 && world.IslandSeed == -42 && Fingerprint() != refreshedFingerprint, "Signed seed refresh failed.");
+                console.SubmitCommand("/seed");
+                Require(console.LastResponse == "Seed: -42", "Seed query did not reflect the refreshed world.");
+                console.SubmitCommand("/seed refresh " + originalSeed);
+                stage = 4;
+            }
+            else
+            {
+                Require(events == 4 && Fingerprint() == originalFingerprint, "Restoring the original seed did not reproduce the original world.");
+                CheckMetrics();
+                CheckRendering();
+                Debug.Log("WORLD REQUIREMENTS PASSED: real scene startup; 10x area, 8x height, 0.5x layers; grounded foundations; query/refresh, invalid/signed seeds, repeatability and old-building cleanup; grayscale main camera and gameplay input capture.");
+                SessionState.SetBool(ActiveKey, false);
+                EditorApplication.Exit(0);
+                return;
+            }
+            lastFrame = Time.frameCount;
+        }
+        catch (Exception exception)
+        {
+            Debug.LogException(exception);
+            SessionState.SetBool(ActiveKey, false);
+            EditorApplication.Exit(1);
+        }
+    }
+
+    private static void CheckMetrics()
+    {
+        var heightMethod = typeof(PillarGridGenerator).GetMethod("GetBandLowerHeight", Private);
+        var layer = (float)heightMethod.Invoke(world, new object[] { 1 }) - (float)heightMethod.Invoke(world, new object[] { 0 });
+        var elevation = Enumerable.Range(0, world.PillarQuads.Count).Max(i => world.GetIslandSurfaceCenter(i).y - world.WaterHeight);
+        var area = 0f;
+        foreach (var quad in world.PillarQuads)
+        {
+            var a = world.MapWaterVertex(world.Vertices[quad.A]);
+            var b = world.MapWaterVertex(world.Vertices[quad.B]);
+            var c = world.MapWaterVertex(world.Vertices[quad.C]);
+            var d = world.MapWaterVertex(world.Vertices[quad.D]);
+            area += (Vector3.Cross(b - a, c - a).magnitude + Vector3.Cross(c - a, d - a).magnitude) * 0.5f;
+        }
+        // Baseline measured from SampleScene before this change, seed 18731.
+        Require(Mathf.Abs(area / 1869.17725f - 10f) < 0.15f, "Actual scene area is not approximately tenfold.");
+        Require(Mathf.Abs(elevation / 23.3773556f - 8f) < 0.4f, "Actual scene height is not approximately eightfold.");
+        Require(Mathf.Abs(layer / 2.71698f - 0.5f) < 0.002f, "Actual scene block layer height is not 50%.");
+        var waterBand = (int)typeof(PillarGridGenerator).GetMethod("GetWaterAdjacentBandIndex", Private).Invoke(world, null);
+        Require(world.EditorTestTryBuildUnifiedCellCorners(0, 0, 0, waterBand - 1, out var submerged) && submerged[0].y < world.WaterHeight,
+            "The submerged layer was incorrectly clamped into a duplicate sea-level slab.");
+        Require(world.EditorTestTryBuildUnifiedCellCorners(0, 0, 0, waterBand, out var above) && above[4].y - above[0].y > layer * 0.9f,
+            "The sea-level layer collapsed into a thin overlapping slab.");
+        CheckFoundation();
+        Debug.Log($"WORLD METRICS: area={area:F3} ({area / 1869.17725f:F4}x), height={elevation:F3} ({elevation / 23.3773556f:F4}x), layer={layer:F5} ({layer / 2.71698f:F4}x).");
+    }
+
+    private static void CheckFoundation()
+    {
+        var bottoms = (int[])typeof(PillarGridGenerator).GetField("pillarColumnBottoms", Private).GetValue(world);
+        var method = typeof(PillarGridGenerator).GetMethod("GetBandLowerHeight", Private);
+        var bottom = (float)method.Invoke(world, new object[] { 0 });
+        Require(bottoms.All(value => value == 0) && bottom < world.WaterHeight - 1f, "Refresh exposed raised island foundations.");
+    }
+
+    private static string Fingerprint()
+    {
+        var tops = (int[])typeof(PillarGridGenerator).GetField("pillarColumnTops", Private).GetValue(world);
+        return string.Join(";", world.PillarQuads.Select((quad, index) => quad.Id + ":" + tops[index])) + "|" +
+            string.Join(";", world.Vertices.Select(point => Mathf.RoundToInt(point.x * 100000f) + "," + Mathf.RoundToInt(point.y * 100000f)));
+    }
+
+    private static void CheckRendering()
+    {
+        var camera = Camera.main;
+        Require(camera != null, "Actual main camera is missing.");
+        var monochrome = camera.GetComponent<WorldMonochrome>();
+        Require(monochrome != null && monochrome.enabled, "Main camera did not install monochrome rendering.");
+        var shader = Resources.Load<Shader>("Rendering/WorldMonochrome");
+        Require(shader != null && shader.isSupported && !ShaderUtil.GetShaderMessages(shader).Any(message => message.severity.ToString() == "Error"), "Monochrome shader failed.");
+        var gray = Capture(camera, "SafetyGreys-gray-world.png");
+        var spread = gray.Max(pixel => Math.Max(pixel.r, Math.Max(pixel.g, pixel.b)) - Math.Min(pixel.r, Math.Min(pixel.g, pixel.b)));
+        Require(spread <= 1, "The actual game camera still renders color.");
+        Require(gray.Max(pixel => pixel.r) - gray.Min(pixel => pixel.r) > 20, "Grayscale capture is empty or flat.");
+        monochrome.enabled = false;
+        var source = Capture(camera, "SafetyGreys-gray-source-reference.png");
+        monochrome.enabled = true;
+        Require(source.Count(pixel => Math.Max(pixel.r, Math.Max(pixel.g, pixel.b)) - Math.Min(pixel.r, Math.Min(pixel.g, pixel.b)) > 8) > 100,
+            "Grayscale test did not exercise a colored source image.");
+        Debug.Log($"GRAYSCALE RENDER PASSED: RGB channel spread <= {spread} byte across {gray.Length} pixels; colored-source control verified.");
+    }
+
+    private static Color32[] Capture(Camera camera, string file)
+    {
+        var previousTarget = camera.targetTexture;
+        var previousActive = RenderTexture.active;
+        var target = new RenderTexture(1200, 900, 24);
+        var texture = new Texture2D(1200, 900, TextureFormat.RGB24, false);
+        try
+        {
+            camera.targetTexture = target;
+            camera.Render();
+            RenderTexture.active = target;
+            texture.ReadPixels(new Rect(0, 0, 1200, 900), 0, 0);
+            texture.Apply();
+            File.WriteAllBytes(Path.Combine(Path.GetTempPath(), file), texture.EncodeToPNG());
+            return texture.GetPixels32();
+        }
+        finally
+        {
+            camera.targetTexture = previousTarget;
+            RenderTexture.active = previousActive;
+            target.Release();
+            UnityEngine.Object.Destroy(target);
+            UnityEngine.Object.Destroy(texture);
+        }
+    }
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+}

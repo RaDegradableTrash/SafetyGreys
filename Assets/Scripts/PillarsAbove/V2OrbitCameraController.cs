@@ -30,21 +30,21 @@ namespace PillarsAbove
 
         [Header("Orbit")]
         [SerializeField] private Vector2 targetHorizontal = Vector2.zero;
-        [SerializeField] private float targetHeight = 6f;
+        [SerializeField] private float targetHeight = 60f;
         [SerializeField] private float orbitYaw = 42f;
         [SerializeField] private float orbitPitch = 18f;
-        [SerializeField, Min(0.1f)] private float orbitDistance = 96f;
+        [SerializeField, Min(0.1f)] private float orbitDistance = 480f;
 
         [Header("Input")]
         [SerializeField, Min(0f)] private float orbitSpeed = 13.5f;
         [SerializeField, Min(0f)] private float pitchSpeed = 10f;
         [SerializeField, Min(0f)] private float panSpeed = 0.032f;
-        [SerializeField, Min(0f)] private float keyboardVerticalSpeed = 8f;
-        [SerializeField, Min(0f)] private float zoomSpeed = 1.5f;
+        [SerializeField, Min(0f)] private float keyboardVerticalSpeed = 40f;
+        [SerializeField, Min(0f)] private float zoomSpeed = 10f;
         [SerializeField] private Vector2 pitchRange = new Vector2(4f, 74f);
         [SerializeField, Min(0.1f)] private float minimumDistance = 7f;
-        [SerializeField, Min(0.1f)] private float maximumDistance = 180f;
-        [SerializeField] private Vector2 verticalRange = new Vector2(-15f, 65f);
+        [SerializeField, Min(0.1f)] private float maximumDistance = 1200f;
+        [SerializeField] private Vector2 verticalRange = new Vector2(-30f, 400f);
 
         private bool gestureActive;
         private Vector3 lastMousePosition;
@@ -60,6 +60,7 @@ namespace PillarsAbove
             controlledCamera.fieldOfView = 36f;
             controlledCamera.nearClipPlane = 0.1f;
             controlledCamera.farClipPlane = 2000f;
+            if (GetComponent<WorldMonochrome>() == null) gameObject.AddComponent<WorldMonochrome>();
         }
 
         private void LateUpdate()
@@ -70,6 +71,7 @@ namespace PillarsAbove
 
         private void HandleInput()
         {
+            if (WorldCommandConsole.IsOpen) { SetGestureCursor(false); return; }
             var position = Input.mousePosition;
             var deltaPixels = gestureActive ? (position - lastMousePosition) * 0.02f : Vector3.zero;
             lastMousePosition = position;

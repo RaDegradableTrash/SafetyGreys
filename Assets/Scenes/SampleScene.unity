@@ -3167,6 +3167,10 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 0f83f3476937476d9bab624aa50b8b32, type: 3}
   m_Name:
   m_EditorClassIdentifier:
+  baseIslandRadius: 9
+  islandHorizontalScale: 9.486833
+  islandVerticalScale: 20.64
+  blockLayerHeight: 1.35849
 --- !u!33 &8852704531547489558
 MeshFilter:
   m_ObjectHideFlags: 0
