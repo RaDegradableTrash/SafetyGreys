@@ -18,7 +18,7 @@ namespace PillarsAbove
         [SerializeField, Min(0.05f)] private float hoverRevealRadius = 0.8f;
         [SerializeField, Min(0.01f)] private float hoverFadeWidth = 1.9f;
         [SerializeField, Min(1f)] private float hoverRaycastDistance = 1000f;
-        [SerializeField, Min(0f)] private float waveAmplitude = 14.4f;
+        [SerializeField, Range(0f,3f), Tooltip("Spectral sea energy, not a single crest height. Bounded to prevent terrain-like mounds.")] private float waveAmplitude = 2.4f;
         [SerializeField, Min(0.01f)] private float waveSpeed = 4.2f;
         [SerializeField, Min(0.1f)] private float primaryWaveLength = 38f;
         [SerializeField, Min(0.1f)] private float secondaryWaveLength = 19f;
@@ -53,17 +53,20 @@ namespace PillarsAbove
         }
         public float SampleSurfaceHeight(Vector2 xz, float time)
         {
-            var period=Mathf.Sqrt(16*Mathf.Max(waveAmplitude,.1f)/9.81f)*(4.2f/Mathf.Max(waveSpeed,.01f));
-            var a=Vector2.Dot(xz,new Vector2(.91f,.42f))/primaryWaveLength+MotionNoise(xz/primaryWaveLength)*.35f;
-            var b=Vector2.Dot(xz,new Vector2(-.72f,.69f))/secondaryWaveLength+MotionNoise(xz/secondaryWaveLength+new Vector2(19.3f,8.7f))*.25f;
-            return GetWorldWaterLevel()+waveAmplitude*(GravityCrest(time/period+a)*.84f+GravityCrest(time/period*.81f+b)*.16f);
-        }
-        private static float GravityCrest(float phase)
-        {
-            var u=Mathf.Repeat(phase,1f); const float edge=.04f;
-            if(u<edge) u=u*u*(2*edge-u)/(edge*edge);
-            else if(u>1-edge) { var v=1-u; u=1-v*v*(2*edge-v)/(edge*edge); }
-            return 1-8*(u-.5f)*(u-.5f);
+            float height=0;
+            for(var mode=0;mode<16;mode++)
+            {
+                var r=MotionHash(new Vector2(mode+1,13.7f));
+                var angle=.48f+(r-.5f)*1.65f;
+                if(mode%5==4) angle+=1.35f;
+                var direction=new Vector2(Mathf.Cos(angle),Mathf.Sin(angle));
+                var k=2*Mathf.PI/(Mathf.Max(primaryWaveLength,8f)*3.684210526f*Mathf.Pow(.88f,mode));
+                var amplitude=.22f*Mathf.Pow(.88f,mode)*Mathf.Clamp(waveAmplitude,0,3f);
+                var phase=Vector2.Dot(xz,direction)*k-Mathf.Sqrt(9.81f*k)*time*(waveSpeed/4.2f)
+                    +MotionHash(new Vector2(mode+7,3.1f))*2*Mathf.PI;
+                height+=amplitude*Mathf.Sin(phase);
+            }
+            return GetWorldWaterLevel()+height;
         }
         private static float MotionHash(Vector2 p)
         {
@@ -72,14 +75,6 @@ namespace PillarsAbove
             p+=Vector2.one*dot;
             return Mathf.Repeat((p.x+p.y)*p.x,1);
         }
-        private static float MotionNoise(Vector2 p)
-        {
-            var cell=new Vector2(Mathf.Floor(p.x),Mathf.Floor(p.y)); var f=p-cell;
-            f=new Vector2(f.x*f.x*f.x*(f.x*(f.x*6-15)+10),f.y*f.y*f.y*(f.y*(f.y*6-15)+10));
-            return Mathf.Lerp(Mathf.Lerp(MotionHash(cell),MotionHash(cell+Vector2.right),f.x),
-                Mathf.Lerp(MotionHash(cell+Vector2.up),MotionHash(cell+Vector2.one),f.x),f.y);
-        }
-
         public List<Quad> WaterQuads { get; private set; } = new List<Quad>();
 
         private PillarGridGenerator pillarGrid;
@@ -177,6 +172,7 @@ namespace PillarsAbove
             waterRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             waterRenderer.receiveShadows = true;
             shallowWaterSimulation = waterSurface.AddComponent<ShallowWaterSimulation>();
+            shallowWaterSimulation.ConfigureSurface(InteractiveRippleDisplacement,InteractiveRippleNormalStrength);
             ConfigureWaterSurfaceMaterial(waterMaterial);
 
             if (hoverGridMaterial == null)
@@ -275,7 +271,7 @@ namespace PillarsAbove
         {
             // GPU displacement is invisible to Unity's CPU frustum culling.
             var bounds = mesh.bounds;
-            bounds.Expand(new Vector3(0, 2f * (waveAmplitude + InteractiveRippleDisplacement * 4f), 0));
+            bounds.Expand(new Vector3(0, 2f * (waveAmplitude * 1.84f + InteractiveRippleDisplacement * 4f), 0));
             mesh.bounds = bounds;
         }
 

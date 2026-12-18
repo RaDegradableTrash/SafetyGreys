@@ -49,6 +49,11 @@ public static class CameraWaterMotionAudit
                 var water = world.GetComponentsInChildren<Renderer>().Select(r => r.sharedMaterial)
                     .First(m => m != null && m.shader.name == "PillarsAbove/OceanFoam");
                 AuditGpu(water);
+                var simulation=world.GetComponentInChildren<ShallowWaterSimulation>();
+                var bindings=new MaterialPropertyBlock();
+                simulation.GetComponent<Renderer>().GetPropertyBlock(bindings);
+                Require(Mathf.Abs(bindings.GetFloat("_Displacement")-water.GetFloat("_Displacement"))<.00001f,
+                    "Simulation renderer must not override the shared water/grid ripple scale");
                 Require(world.GetComponentsInChildren<ProceduralWaveSpraySystem>(true).Length == 0, "No offshore spray emitters");
                 foreach (var shaderName in new[] { "PillarsAbove/OceanFoam", "PillarsAbove/GridHighlight", "PillarsAbove/StratifiedPillar" })
                 {
@@ -79,7 +84,7 @@ public static class CameraWaterMotionAudit
                 stage = 1;
                 return;
             }
-            if(sequenceFrame<24)
+            if(sequenceFrame<60)
             {
                 if(Time.realtimeSinceStartup-sequenceTime<.2f) return;
                 Capture(camera,"sequence-"+sequenceFrame.ToString("D2"));
@@ -176,15 +181,6 @@ public static class CameraWaterMotionAudit
 
     private static void AuditGpu(Material water)
     {
-        var gravity=typeof(WaterGridGenerator).GetMethod("GravityCrest",BindingFlags.Static|BindingFlags.NonPublic);
-        Func<float,float> curve=u=>(float)gravity.Invoke(null,new object[]{u});
-        Func<float,float> velocity=u=>(curve(u+.001f)-curve(u-.001f))/.002f;
-        Require(velocity(.15f)>velocity(.30f) && velocity(.30f)>velocity(.45f) && velocity(.45f)>0,
-            "Rising water slows toward crest");
-        Require(velocity(.55f)<0 && velocity(.70f)<velocity(.55f) && velocity(.85f)<velocity(.70f),
-            "Falling water accelerates downward");
-        Require(Mathf.Abs(curve(.99999f)-curve(.00001f))<.001f,"Trough return is continuous");
-        report+="Gravity rise/fall velocity and trough continuity passed\n";
         var ocean = Probe("PillarsAboveOceanFoam.shader", "appdata v; v.vertex=mul(unity_WorldToObject,float4(xz.x,0,xz.y,1)); v.normal=float3(0,1,0); v.uv=0; return float4(vert(v).worldPosition,1);", water, 0);
         var oceanLater = Probe("PillarsAboveOceanFoam.shader", "appdata v; v.vertex=mul(unity_WorldToObject,float4(xz.x,0,xz.y,1)); v.normal=float3(0,1,0); v.uv=0; return float4(vert(v).worldPosition,1);", water, 8);
         var grid = Probe("PillarsAboveGridHighlight.shader", "appdata v; v.vertex=mul(unity_WorldToObject,float4(xz.x,0,xz.y,1)); v.uv=0; v.waterSampleXZ=xz; v.lineCenter=0; return float4(vert(v).worldPosition,1);", water, 8);
@@ -201,6 +197,23 @@ public static class CameraWaterMotionAudit
             horizontalError = Mathf.Max(horizontalError, Mathf.Abs(ocean[i].r-oceanLater[i].r), Mathf.Abs(ocean[i].b-oceanLater[i].b));
             colorError = Mathf.Max(colorError, Mathf.Abs(colorA[i].r-colorB[i].r), Mathf.Abs(colorA[i].g-colorB[i].g), Mathf.Abs(colorA[i].b-colorB[i].b));
         }
+        var slopes=Probe("PillarsAboveOceanFoam.shader","return float4(OceanSpectrum(xz,_AuditTime,_WaveAmplitude,_WaveSpeed,_PrimaryWaveLength),1);",water,8);
+        var maxSlope=slopes.Max(v=>Mathf.Sqrt(v.g*v.g+v.b*v.b));
+        var rms=Mathf.Sqrt(oceanLater.Average(v=>v.g*v.g));
+        var range=oceanLater.Max(v=>v.g)-oceanLater.Min(v=>v.g);
+        Require(maxSlope<.45f && rms>.25f && rms<1.5f && range<8f,"Ocean energy stays in non-breaking, non-mounded range");
+        report+=$"Spectrum quality: rmsHeight={rms:F4}, heightRange={range:F4}, maxSlope={maxSlope:F4}\n";
+        const string positionProbe="appdata v; v.vertex=mul(unity_WorldToObject,float4(xz.x,0,xz.y,1)); v.normal=float3(0,1,0); v.uv=0; return float4(vert(v).worldPosition,1);";
+        var before=Probe("PillarsAboveOceanFoam.shader",positionProbe,water,7.95f);
+        var after=Probe("PillarsAboveOceanFoam.shader",positionProbe,water,8.05f);
+        float maxVelocity=0,maxAcceleration=0;
+        for(var i=0;i<oceanLater.Length;i++)
+        {
+            maxVelocity=Mathf.Max(maxVelocity,Mathf.Abs(after[i].g-before[i].g)/.1f);
+            maxAcceleration=Mathf.Max(maxAcceleration,Mathf.Abs(after[i].g-2*oceanLater[i].g+before[i].g)/.0025f);
+        }
+        Require(maxVelocity<5 && maxAcceleration<4.5f,"Spectral motion is continuous with no trough snap or collective jump");
+        report+=$"Temporal maxVelocity={maxVelocity:F4}, maxAcceleration={maxAcceleration:F4}\n";
         var waterSystem=UnityEngine.Object.FindAnyObjectByType<WaterGridGenerator>();
         var zero=UnityEngine.Object.FindAnyObjectByType<PillarGridGenerator>();
         var level=zero.transform.TransformPoint(Vector3.up*zero.WaterHeight).y;

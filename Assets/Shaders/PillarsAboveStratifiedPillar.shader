@@ -91,7 +91,10 @@ Shader "PillarsAbove/StratifiedPillar"
 
         float DynamicWaterY(float3 worldPosition)
         {
-            float waterY = _WaterLevel + WaterNoiseHeight(worldPosition.xz, _Time.y, _WaveAmplitude,
+            // High decks cannot be wet or intersect waves. Avoid spectrum evaluation there.
+            if(worldPosition.y > _WaterLevel + _WaveAmplitude*2 + _Displacement*4 + _WetFadeDistance + 1)
+                return _WaterLevel;
+            float waterY = _WaterLevel + OceanHeight(worldPosition.xz, _Time.y, _WaveAmplitude,
                 _WaveSpeed, _PrimaryWaveLength, _SecondaryWaveLength);
             waterY += tex2D(_SimulationTex, WaterWorldUv(worldPosition)).r * _Displacement;
             return waterY;

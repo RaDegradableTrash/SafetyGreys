@@ -15,22 +15,33 @@ float WaterNoise(float2 p)
     return lerp(lerp(WaterHash(cell), WaterHash(cell+float2(1,0)), f.x),
                 lerp(WaterHash(cell+float2(0,1)), WaterHash(cell+1), f.x), f.y);
 }
-// Ballistic rise/fall: constant downward acceleration over most of the cycle.
-// A short pressure-return interval rounds the trough instead of snapping velocity.
-float WaterGravityCrest(float phase)
+// Compact stochastic gravity spectrum. Seeded phases and directional spreading,
+// not a repeated crest profile. Geometry keeps X/Z fixed for logical placement.
+// Analytic slope is evaluated with height, avoiding five separate wave evaluations.
+float3 OceanSpectrum(float2 xz, float time, float energy, float speed, float primary)
 {
-    float u=frac(phase), edge=.04;
-    if(u<edge) u=u*u*(2*edge-u)/(edge*edge);
-    else if(u>1-edge) { float v=1-u; u=1-v*v*(2*edge-v)/(edge*edge); }
-    return 1-8*(u-.5)*(u-.5);
+    float3 surface=0;
+    [unroll] for(int mode=0;mode<16;mode++)
+    {
+        float seed=mode*1.0;
+        float r=WaterHash(float2(seed+1,13.7));
+        float angle=.48+(r-.5)*1.65;
+        if(mode%5==4) angle+=1.35;
+        float2 direction=float2(cos(angle),sin(angle));
+        float wavelength=max(primary,8)*3.684210526*pow(.88,seed);
+        float k=6.28318530718/wavelength;
+        float amplitude=.22*pow(.88,seed)*min(max(energy,0),3.0);
+        float phase=dot(xz,direction)*k-sqrt(9.81*k)*time*(speed/4.2)
+            +WaterHash(float2(seed+7,3.1))*6.28318530718;
+        float sine,cosine; sincos(phase,sine,cosine);
+        surface.x+=amplitude*sine;
+        surface.yz+=amplitude*k*cosine*direction;
+    }
+    return surface;
 }
-float WaterNoiseHeight(float2 xz, float time, float amplitude, float speed, float primary, float secondary)
+float OceanHeight(float2 xz, float time, float amplitude, float speed, float primary, float secondary)
 {
-    float period=sqrt(16*max(amplitude,.1)/9.81)*(4.2/max(speed,.01));
-    float phaseA=dot(xz,float2(.91,.42))/max(primary,.01)+WaterNoise(xz/max(primary,.01))*.35;
-    float phaseB=dot(xz,float2(-.72,.69))/max(secondary,.01)+WaterNoise(xz/max(secondary,.01)+float2(19.3,8.7))*.25;
-    return amplitude*(WaterGravityCrest(time/period+phaseA)*.84
-        +WaterGravityCrest(time/period*.81+phaseB)*.16);
+    return OceanSpectrum(xz,time,amplitude,speed,primary).x;
 }
 // Static bathymetry approximation from actual coast distance, independent of waves,
 // screen depth, camera movement and time. Blue shallows stay anchored to islands.

@@ -64,6 +64,13 @@ namespace PillarsAbove
         public RenderTexture BufferA => bufferA;
         public RenderTexture BufferB => bufferB;
 
+        public void ConfigureSurface(float surfaceDisplacement, float surfaceNormalStrength)
+        {
+            displacement=surfaceDisplacement;
+            normalStrength=surfaceNormalStrength;
+            PublishSurfaceTexture();
+        }
+
         private void Awake()
         {
             if (waterRenderer == null)

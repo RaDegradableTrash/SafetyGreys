@@ -101,7 +101,7 @@ Shader "PillarsAbove/GridHighlight"
 
             float3 OceanPosition(float3 worldPosition)
             {
-                worldPosition.y += WaterNoiseHeight(worldPosition.xz, _Time.y, _WaveAmplitude,
+                worldPosition.y += OceanHeight(worldPosition.xz, _Time.y, _WaveAmplitude,
                     _WaveSpeed, _PrimaryWaveLength, _SecondaryWaveLength);
                 return worldPosition;
             }

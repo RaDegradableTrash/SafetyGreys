@@ -245,12 +245,9 @@ Shader "PillarsAbove/OceanFoam"
 
             float3 OceanPosition(float3 worldPosition, out float3 normal, out float crestEnergy)
             {
-                float h = WaterNoiseHeight(worldPosition.xz, _Time.y, _WaveAmplitude, _WaveSpeed, _PrimaryWaveLength, _SecondaryWaveLength);
-                float dx = WaterNoiseHeight(worldPosition.xz + float2(.25,0), _Time.y, _WaveAmplitude, _WaveSpeed, _PrimaryWaveLength, _SecondaryWaveLength)
-                         - WaterNoiseHeight(worldPosition.xz - float2(.25,0), _Time.y, _WaveAmplitude, _WaveSpeed, _PrimaryWaveLength, _SecondaryWaveLength);
-                float dz = WaterNoiseHeight(worldPosition.xz + float2(0,.25), _Time.y, _WaveAmplitude, _WaveSpeed, _PrimaryWaveLength, _SecondaryWaveLength)
-                         - WaterNoiseHeight(worldPosition.xz - float2(0,.25), _Time.y, _WaveAmplitude, _WaveSpeed, _PrimaryWaveLength, _SecondaryWaveLength);
-                normal = normalize(float3(-dx/.5, 1, -dz/.5));
+                float3 spectrum=OceanSpectrum(worldPosition.xz,_Time.y,_WaveAmplitude,_WaveSpeed,_PrimaryWaveLength);
+                float h=spectrum.x;
+                normal=normalize(float3(-spectrum.y*1.5,1,-spectrum.z*1.5));
                 crestEnergy = 0;
                 worldPosition.y += h;
                 return worldPosition;
@@ -307,15 +304,18 @@ Shader "PillarsAbove/OceanFoam"
                 fixed3 waterColor = WaterDepthColor(i.worldPosition.xz, coastDistance, _DepthColorRange,
                     _ShallowColor.rgb, _MidColor.rgb, _DeepColor.rgb);
                 waterColor *= lerp(.98, 1.02, wrappedDiffuse);
+                // Cast shadows attenuate direct/body light, not the reflected open sky.
+                waterColor *= lerp(1.0 - _ShadowStrength, 1.0, attenuation);
                 // Broad Fresnel reflection gives a liquid surface without white glitter
                 // or a moving depth-color pattern. No micro-ripple normal overlay.
-                float fresnel=pow(1-saturate(dot(normal,viewDirection)),5);
-                float3 reflectionTint=lerp(waterColor*1.06,_HorizonColor.rgb*.55,.4);
-                waterColor=lerp(waterColor,reflectionTint,fresnel*.32);
-                float sheen=pow(saturate(dot(normal,normalize(viewDirection+lightDirection))),96)*.12;
-                waterColor+=float3(.02,.06,.08)*sheen;
+                float fresnel=.02+.98*pow(1-saturate(dot(normal,viewDirection)),5);
+                float3 reflected=reflect(-viewDirection,normal);
+                float3 reflectedSky=lerp(_MidColor.rgb*.8,_HorizonColor.rgb*.9,saturate(reflected.y*.8+.3));
+                waterColor=lerp(waterColor,reflectedSky,fresnel);
+                float sheen=pow(saturate(dot(normal,normalize(viewDirection+lightDirection))),120)*.10;
+                waterColor+=float3(.10,.18,.22)*sheen*attenuation;
                 // Depth colors are stationary; wave normals contribute only subtle lighting.
-                waterColor *= lerp(1.0 - _ShadowStrength, 1.0, attenuation);
+                // Reflected sky remains visible inside cast shadows.
 
                 // White contact foam is strictly confined to the actual coastline.
                 float shoreDistance = abs(coastDistance);
