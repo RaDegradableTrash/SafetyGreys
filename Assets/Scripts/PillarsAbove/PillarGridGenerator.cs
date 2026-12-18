@@ -37,7 +37,7 @@ namespace PillarsAbove
         [SerializeField, Min(1f)] private float pillarHeightMultiplier = 10f;
         [SerializeField] private float waterHeight = -3f;
         [SerializeField, Min(1)] private int pillarVerticalBands = 36;
-        [SerializeField, Min(1)] private int waterTileRepeat = 3;
+        [SerializeField, Min(1)] private int waterTileRepeat = 11;
         [SerializeField, Min(0)] private int waterUniformRelaxationIterations = 36;
         [SerializeField, Range(0f, 1f)] private float waterUniformRelaxationStrength = 0.24f;
         [SerializeField, Range(0.01f, 0.35f)] private float waterUniformIrregularity = 0.22f;

@@ -3173,7 +3173,6 @@ MonoBehaviour:
   islandVerticalScale: 20.64
   blockWidthToHeight: 3
   cellWorldWidth: 2.71698
-  waterTileRepeat: 3
   relaxationIterations: 9
 --- !u!33 &8852704531547489558
 MeshFilter:
