@@ -100,7 +100,7 @@ public static class WorldRequirementsAudit
                 Require(events == 4 && Fingerprint() == originalFingerprint, "Restoring the original seed did not reproduce the original world.");
                 CheckMetrics();
                 CheckRendering();
-                Debug.Log("WORLD REQUIREMENTS PASSED: industrial archipelago, fixed 1:1 cells, concrete palette and local shore mist; grounded foundations; query/refresh, invalid/signed seeds, repeatability and old-building cleanup; camera-distance color invariance.");
+                Debug.Log("WORLD REQUIREMENTS PASSED: industrial archipelago, fixed 1:1 cells, concrete palette and a clear shore with offshore clouds; grounded foundations; query/refresh, invalid/signed seeds, repeatability and old-building cleanup; camera-distance color invariance.");
                 SessionState.SetBool(ActiveKey, false);
                 EditorApplication.Exit(0);
                 return;
@@ -221,11 +221,12 @@ public static class WorldRequirementsAudit
         }
         var fogRenderer = world.GetComponentsInChildren<MeshRenderer>().Single(item => item.name == "Local Island Shore Mist");
         var withMist = Capture(Camera.main, "SafetyGreys-local-mist.png");
+        var wasEnabled = fogRenderer.enabled;
         fogRenderer.enabled = false;
         var withoutMist = Capture(Camera.main, "SafetyGreys-without-local-mist.png");
-        fogRenderer.enabled = true;
+        fogRenderer.enabled = wasEnabled;
         var changed = withMist.Zip(withoutMist, (a, b) => Mathf.Abs(a.r-b.r)+Mathf.Abs(a.g-b.g)+Mathf.Abs(a.b-b.b)).Count(value => value > 6);
-        Require(changed > 100, "The world-anchored mist did not produce a visible rendered shore band.");
+        Require(changed == 0 && !fogRenderer.enabled && mist.MaximumOpacity == 0, "Cloud-like shore mist should be disabled; the coast field remains available for static water depth.");
 
         var probe = GameObject.CreatePrimitive(PrimitiveType.Cube);
         var cameraObject = new GameObject("Camera distance color audit", typeof(Camera));

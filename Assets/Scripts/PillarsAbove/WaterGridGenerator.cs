@@ -18,10 +18,10 @@ namespace PillarsAbove
         [SerializeField, Min(0.05f)] private float hoverRevealRadius = 0.8f;
         [SerializeField, Min(0.01f)] private float hoverFadeWidth = 1.9f;
         [SerializeField, Min(1f)] private float hoverRaycastDistance = 1000f;
-        [SerializeField, Min(0f)] private float waveAmplitude = 1.2f;
-        [SerializeField, Min(0.01f)] private float waveSpeed = 1.04f;
-        [SerializeField, Min(0.1f)] private float primaryWaveLength = 26f;
-        [SerializeField, Min(0.1f)] private float secondaryWaveLength = 13f;
+        [SerializeField, Min(0f)] private float waveAmplitude = 2.4f;
+        [SerializeField, Min(0.01f)] private float waveSpeed = 1.4f;
+        [SerializeField, Min(0.1f)] private float primaryWaveLength = 38f;
+        [SerializeField, Min(0.1f)] private float secondaryWaveLength = 19f;
         [SerializeField, Range(0f, 1f)] private float gerstnerSteepness = 0.48f;
         [SerializeField, Range(0f, 1f)] private float realtimeShadowStrength = 0.82f;
 
@@ -34,6 +34,7 @@ namespace PillarsAbove
         private GameObject waterSurface;
         private GameObject hoverGridLines;
         private Mesh hoverGridMesh;
+        private Mesh distantSeaMesh;
         private Mesh outerWaterMesh, waterRenderMesh, outerWaterRenderMesh, outerGridMesh;
         private GameObject waterSprayTrigger;
         private ShallowWaterSimulation shallowWaterSimulation;
@@ -177,7 +178,40 @@ namespace PillarsAbove
             }
             hoverGridLines.SetActive(false);
 
+            CreateDistantSea(pillarGrid);
             // Contact foam is rendered on the coast; no offshore white spray particles.
+        }
+
+        private void CreateDistantSea(PillarGridGenerator owner)
+        {
+            PillarGridGenerator.DestroyRuntimeObject(distantSeaMesh);
+            const int size = 64;
+            var vertices = new Vector3[(size+1)*(size+1)];
+            var triangles = new int[size*size*6];
+            for (var z=0; z<=size; z++)
+            for (var x=0; x<=size; x++)
+                vertices[z*(size+1)+x] = new Vector3((x/(float)size-.5f)*18000, owner.WaterHeight-8f,
+                    (z/(float)size-.5f)*18000);
+            for (var z=0; z<size; z++)
+            for (var x=0; x<size; x++)
+            {
+                var v=z*(size+1)+x; var t=(z*size+x)*6;
+                triangles[t]=v; triangles[t+1]=v+size+1; triangles[t+2]=v+1;
+                triangles[t+3]=v+1; triangles[t+4]=v+size+1; triangles[t+5]=v+size+2;
+            }
+            distantSeaMesh=new Mesh { name="Distant Sea Underlay" };
+            distantSeaMesh.vertices=vertices; distantSeaMesh.triangles=triangles;
+            distantSeaMesh.RecalculateNormals(); distantSeaMesh.RecalculateBounds(); ExpandWaveBounds(distantSeaMesh);
+            var sea=new GameObject("Distant Sea", typeof(MeshFilter), typeof(MeshRenderer));
+            sea.transform.SetParent(waterSurface.transform,false);
+            sea.GetComponent<MeshFilter>().sharedMesh=distantSeaMesh;
+            var renderer=sea.GetComponent<MeshRenderer>(); renderer.sharedMaterial=waterMaterial;
+            renderer.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
+            renderer.receiveShadows=false;
+            var properties=new MaterialPropertyBlock();
+            properties.SetFloat("_WaveAmplitude",0f);
+            properties.SetFloat("_ShadowStrength",0f);
+            renderer.SetPropertyBlock(properties);
         }
 
         private void ExpandWaveBounds(Mesh mesh)
@@ -216,6 +250,7 @@ namespace PillarsAbove
 
         private void DestroySharedWaterMeshes()
         {
+            PillarGridGenerator.DestroyRuntimeObject(distantSeaMesh);
             PillarGridGenerator.DestroyRuntimeObject(outerWaterMesh);
             PillarGridGenerator.DestroyRuntimeObject(waterRenderMesh);
             PillarGridGenerator.DestroyRuntimeObject(outerWaterRenderMesh);
@@ -398,7 +433,7 @@ namespace PillarsAbove
                 material.SetFloat("_SecondaryWaveLength", secondaryWaveLength);
                 material.SetFloat("_GerstnerSteepness", gerstnerSteepness);
                 material.SetFloat("_MicroRippleStrength", 0f);
-                material.SetFloat("_ShoreFoamDistance", 1.6f);
+                material.SetFloat("_ShoreFoamDistance", 1.1f);
                 material.SetFloat("_ShoreFoamStrength", 0.95f);
                 material.SetFloat("_CrestFoamThreshold", 0.64f);
                 material.SetFloat("_CrestFoamWidth", 0.24f);
@@ -466,6 +501,7 @@ namespace PillarsAbove
             if (waterMaterial == null) return;
             waterMaterial.SetTexture("_CoastDistanceField", distanceField);
             waterMaterial.SetVector("_CoastFieldMinSize", new Vector4(bounds.min.x, bounds.min.z, bounds.size.x, bounds.size.z));
+            Shader.SetGlobalVector("_SeaIslandBounds", new Vector4(bounds.center.x, bounds.center.z, Mathf.Max(bounds.extents.x,bounds.extents.z)+650f, pillarGrid.WaterHeight));
             waterMaterial.SetFloat("_HasCoastDistanceField", distanceField != null ? 1f : 0f);
         }
 
@@ -478,6 +514,7 @@ namespace PillarsAbove
         private void ConfigureWaterLineMaterial(Material material)
         {
             if (material == null) return;
+            Shader.SetGlobalFloat("_PlacementGridCellWidth", pillarGrid.CellWorldWidth);
             ApplyWaveParameters(material);
             material.SetFloat("_WaterMode", 1f);
             material.SetFloat("_WaterLevel", GetWorldWaterLevel());
@@ -486,7 +523,7 @@ namespace PillarsAbove
             material.SetFloat("_AnchorBottomToDynamicWater", 0f);
             material.SetFloat("_Displacement", InteractiveRippleDisplacement);
             material.SetFloat("_NormalStrength", InteractiveRippleNormalStrength);
-            material.SetFloat("_ZTest", (float)UnityEngine.Rendering.CompareFunction.Always);
+            material.SetFloat("_ZTest", (float)UnityEngine.Rendering.CompareFunction.LessEqual);
             ApplyWaterUvBounds(material);
             if (shallowWaterSimulation != null && shallowWaterSimulation.CurrentSimulationTexture != null)
             {

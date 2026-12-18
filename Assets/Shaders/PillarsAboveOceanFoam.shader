@@ -306,13 +306,14 @@ Shader "PillarsAbove/OceanFoam"
                     : max(0, length(i.worldPosition.xz - _ShoreCenterRadius.xy) - _ShoreCenterRadius.w);
                 fixed3 waterColor = WaterDepthColor(i.worldPosition.xz, coastDistance, _DepthColorRange,
                     _ShallowColor.rgb, _MidColor.rgb, _DeepColor.rgb);
-                waterColor *= lerp(.94, 1.04, wrappedDiffuse);
+                waterColor *= lerp(.60, 1.22, wrappedDiffuse);
+                waterColor *= 1.0 + clamp(dot(normal.xz, float2(.7,.7)), -.18, .18);
                 waterColor *= lerp(1.0 - _ShadowStrength, 1.0, attenuation);
 
                 // White contact foam is strictly confined to the actual coastline.
                 float shoreDistance = abs(coastDistance);
                 float shoreNoise = WaterNoise(i.worldPosition.xz * .32 + float2(_Time.y*.08, -_Time.y*.05));
-                float contact = (1.0 - smoothstep(.05, _ShoreFoamDistance, shoreDistance))
+                float contact = (1.0 - smoothstep(.12, _ShoreFoamDistance, shoreDistance))
                     * smoothstep(.25, .8, shoreNoise) * _ShoreFoamStrength;
                 float foam = saturate(contact);
                 waterColor = lerp(waterColor, _FoamColor.rgb, foam * .42);
@@ -322,11 +323,12 @@ Shader "PillarsAbove/OceanFoam"
                 // no fog term is applied to terrain or player building materials.
                 float seaDistance = distance(_WorldSpaceCameraPos.xyz, i.worldPosition);
                 waterColor *= _SeaWaterExposure > .001h ? _SeaWaterExposure : 1.0h;
-                float cloudDrift = SeaCloudNoise(i.worldPosition.xz * .006 + _Time.y * float2(.0015,-.0008));
-                float cloudBankEdge = _SeaHazeDistances.w + (cloudDrift - .5) * 100.0;
-                float aerial = smoothstep(_SeaHazeDistances.x + cloudDrift * 50.0, _SeaHazeDistances.y, seaDistance)
-                    * smoothstep(_SeaHazeDistances.z, cloudBankEdge, coastDistance) * _SeaHazeStrength;
+                float aerial = smoothstep(_SeaHazeDistances.x, _SeaHazeDistances.y, seaDistance) * _SeaHazeStrength;
                 waterColor = lerp(waterColor, SeaHazeRadiance(-viewDirection), aerial);
+                float3 cloudColor=0; float cloudAlpha=0;
+                if (coastDistance > 60) SeaVolumeClouds(-viewDirection, seaDistance, cloudColor, cloudAlpha);
+                cloudAlpha *= smoothstep(60,220,coastDistance);
+                waterColor = lerp(waterColor, cloudColor, cloudAlpha * _SeaHazeStrength);
                 float alpha = _Alpha;
                 fixed4 outputColor = fixed4(waterColor, alpha);
                 UNITY_APPLY_FOG(i.fogCoord, outputColor);

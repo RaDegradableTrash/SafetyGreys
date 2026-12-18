@@ -40,6 +40,7 @@ Shader "PillarsAbove/GridHighlight"
         ZWrite Off
         ZTest [_ZTest]
         Cull Off
+        Offset -1, -1
 
         Pass
         {
@@ -56,6 +57,7 @@ Shader "PillarsAbove/GridHighlight"
             float _HighlightRadius;
             float _HighlightFadeWidth;
             float _Alpha;
+            float _PlacementGridCellWidth;
             float _UseWorldDistance;
             float _WaterMode;
             float4 _GridWorldOffset;
@@ -86,6 +88,7 @@ Shader "PillarsAbove/GridHighlight"
                 float4 vertex : POSITION;
                 float2 uv : TEXCOORD0;
                 float2 waterSampleXZ : TEXCOORD1;
+                float4 lineCenter : TEXCOORD2;
             };
 
             struct v2f
@@ -93,6 +96,7 @@ Shader "PillarsAbove/GridHighlight"
                 float4 position : SV_POSITION;
                 float3 worldPosition : TEXCOORD0;
                 float2 uv : TEXCOORD1;
+                float visibility : TEXCOORD2;
             };
 
             float3 OceanPosition(float3 worldPosition)
@@ -151,8 +155,23 @@ Shader "PillarsAbove/GridHighlight"
                 }
 
                 o.position = UnityWorldToClipPos(worldPosition);
+                // Keep thin logical edges at least 1.4 screen pixels wide.
+                // Only rasterization expands: logical grid coordinates stay fixed.
+                if (v.lineCenter.w > .5)
+                {
+                    float3 center = mul(unity_ObjectToWorld, float4(v.lineCenter.xyz,1)).xyz;
+                    center.y += worldPosition.y - mul(unity_ObjectToWorld,v.vertex).y;
+                    float4 centerClip = UnityWorldToClipPos(center);
+                    float2 delta = (o.position.xy/o.position.w - centerClip.xy/centerClip.w) * _ScreenParams.xy*.5;
+                    float pixels = length(delta);
+                    if (pixels > .000001)
+                        o.position.xy += delta/pixels * max(0, .7-pixels)*2/_ScreenParams.xy * o.position.w;
+                }
                 o.worldPosition = worldPosition;
                 o.uv = v.uv;
+                float cellPixels = _ScreenParams.y * abs(UNITY_MATRIX_P[1][1]) * max(_PlacementGridCellWidth,2.7) / (2*max(o.position.w,.01));
+                if (_WaterMode > .5) cellPixels *= abs(normalize(_WorldSpaceCameraPos.xyz-worldPosition).y);
+                o.visibility = smoothstep(1.3,5.5,cellPixels);
                 return o;
             }
 
@@ -176,7 +195,7 @@ Shader "PillarsAbove/GridHighlight"
                         dynamicWaterY + max(_WaterClipSoftness, 0.001),
                         i.worldPosition.y);
                 }
-                color.a *= fade * _Alpha * waterMask;
+                color.a *= fade * _Alpha * waterMask * i.visibility;
                 return color;
             }
             ENDCG

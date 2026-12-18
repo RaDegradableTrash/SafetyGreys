@@ -9,8 +9,8 @@ Shader "Cementery/Skybox/MinecraftDayNight"
         _SunColor ("Sun Color", Color) = (1, 0.956, 0.84, 1)
         _Exposure ("Exposure", Range(0, 8)) = 1
         _AtmosphereThickness ("Atmosphere Thickness", Range(0, 5)) = 1
-        _SunSize ("Sun Size", Range(0.001, 0.2)) = 0.008
-        _SunSoftness ("Sun Softness", Range(0.0005, 0.03)) = 0.0018
+        _SunSize ("Sun Size", Range(0.00001, 0.002)) = 0.00012
+        _SunSoftness ("Sun Softness", Range(0.000001, 0.0002)) = 0.000025
         _GodrayStrength ("Godray Strength", Range(0, 1)) = 0
         _GodrayPower ("Godray Power", Range(0.5, 8)) = 2.6
         _GodrayTint ("Godray Tint", Color) = (1, 0.82, 0.62, 1)
@@ -26,7 +26,7 @@ Shader "Cementery/Skybox/MinecraftDayNight"
         Pass
         {
             CGPROGRAM
-            #pragma target 2.0
+            #pragma target 3.0
             #pragma vertex vert
             #pragma fragment frag
             #include "UnityCG.cginc"
@@ -40,6 +40,8 @@ Shader "Cementery/Skybox/MinecraftDayNight"
             float _Exposure;
             float _AtmosphereThickness;
             float _SunSize;
+            float3 _SkySunDirection, _SkyMoonDirection;
+            float _SkyDaylight;
             float _SunSoftness;
             float _GodrayStrength;
             float _GodrayPower;
@@ -74,9 +76,9 @@ Shader "Cementery/Skybox/MinecraftDayNight"
                 float3 gradient = lerp(_GroundColor.rgb, _SkyTint.rgb, upMask);
                 gradient += _SkyTint.rgb * horizon * 0.2;
 
-                float3 sunDir = normalize(_WorldSpaceLightPos0.xyz);
+                float3 sunDir = normalize(_SkySunDirection + float3(0,.00001,0));
                 float sunDot = dot(viewDir, sunDir);
-                float sunEdge = max(0.0005, _SunSoftness);
+                float sunEdge = max(0.000001, _SunSoftness);
                 float sunDisk = smoothstep(1.0 - _SunSize - sunEdge, 1.0 - _SunSize, sunDot);
                 sunDisk = pow(sunDisk, 1.4);
 
@@ -89,19 +91,21 @@ Shader "Cementery/Skybox/MinecraftDayNight"
                 float horizonMask = saturate(1.0 - abs(viewDir.y) * 0.7);
                 float godray = sunCone * rayPattern * horizonMask * saturate(_GodrayStrength);
 
-                float3 col = gradient + _SunColor.rgb * sunDisk;
+                float3 col = gradient;
                 col += _GodrayTint.rgb * godray;
                 col *= _Exposure;
                 // The fogged ocean and lower sky meet at one atmospheric color.
                 float haze = 1.0 - smoothstep(0.02, 0.30, viewDir.y);
                 col = lerp(col, _HazeColor.rgb, haze * _HazeStrength);
-                half cloud = SeaCloudMask(viewDir);
-                half3 atmosphere = SeaCloudRadiance(cloud);
-                half highCloud = cloud * smoothstep(.04, .16, viewDir.y)
-                    * (1.0 - smoothstep(.48, .80, viewDir.y)) * .28h;
-                col = lerp(col, atmosphere, highCloud * _SeaHazeStrength);
-                // Fully obscured sea and lower sky share this exact radiance.
+                half3 atmosphere = SeaHazeRadiance(viewDir);
                 col = lerp(col, atmosphere, (1.0 - smoothstep(.025, .36, viewDir.y)) * _SeaHazeStrength);
+                float moonDot = dot(viewDir,normalize(_SkyMoonDirection+float3(0,.00001,0)));
+                float moonDisk=smoothstep(1-_SunSize*.7-sunEdge,1-_SunSize*.7,moonDot);
+                col += _SunColor.rgb*sunDisk*_Exposure*saturate(_SkyDaylight*5)*smoothstep(0,.04,viewDir.y);
+                col += float3(.63,.72,.83)*moonDisk*(1-saturate(_SkyDaylight*4))*smoothstep(0,.04,viewDir.y);
+                float3 cloudColor; float cloudAlpha;
+                SeaVolumeClouds(viewDir, 8000, cloudColor, cloudAlpha);
+                col = lerp(col, cloudColor, cloudAlpha * _SeaHazeStrength);
 
                 return fixed4(col, 1.0);
             }

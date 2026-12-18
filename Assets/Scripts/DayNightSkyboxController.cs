@@ -110,8 +110,8 @@ public class DayNightSkyboxController : MonoBehaviour
     [Range(0f, 8f)] public float nightExposure = 0.36f;
     [Range(0f, 5f)] public float dayAtmosphereThickness = 0.8f;
     [Range(0f, 5f)] public float nightAtmosphereThickness = 0.28f;
-    [Range(0.001f, 0.2f)] public float sunDiskSize = 4f;
-    [Range(0.0005f, 0.1f)] public float sunDiskSoftness = 0.005f;
+    [Range(0.00001f, 0.002f)] public float sunDiskSize = 0.00012f;
+    [Range(0.000001f, 0.0002f)] public float sunDiskSoftness = 0.000025f;
 
     [Header("Ambient & Fog")]
     public bool controlAmbient = true;
@@ -361,8 +361,8 @@ public class DayNightSkyboxController : MonoBehaviour
         nightExposure = Mathf.Clamp(nightExposure, 0f, 8f);
         dayAtmosphereThickness = Mathf.Clamp(dayAtmosphereThickness, 0f, 5f);
         nightAtmosphereThickness = Mathf.Clamp(nightAtmosphereThickness, 0f, 5f);
-        sunDiskSize = Mathf.Clamp(sunDiskSize, 0.001f, 0.2f);
-        sunDiskSoftness = Mathf.Clamp(sunDiskSoftness, 0.0005f, 0.1f);
+        sunDiskSize = Mathf.Clamp(sunDiskSize, 0.00001f, 0.002f);
+        sunDiskSoftness = Mathf.Clamp(sunDiskSoftness, 0.000001f, 0.0002f);
 
         ambientIntensity = Mathf.Clamp(ambientIntensity, 0f, 2f);
         dayFogDensity = Mathf.Clamp(dayFogDensity, 0f, 0.03f);
@@ -788,6 +788,9 @@ public class DayNightSkyboxController : MonoBehaviour
 
     private void ApplySkybox(float daylight, float twilight, float godrayBlend)
     {
+        if (sunLight != null) Shader.SetGlobalVector("_SkySunDirection", -sunLight.transform.forward);
+        if (moonLight != null) Shader.SetGlobalVector("_SkyMoonDirection", -moonLight.transform.forward);
+        Shader.SetGlobalFloat("_SkyDaylight", daylight);
 
         if (_runtimeSkybox == null)
             return;
@@ -826,7 +829,7 @@ public class DayNightSkyboxController : MonoBehaviour
             _runtimeSkybox.SetFloat(SunSoftnessId, sunDiskSoftness);
         if (_skyboxHasGodrayStrength)
         {
-            float strength = enableUrpSkyboxGodray ? godrayBlend * urpGodrayMaxStrength : 0f;
+            float strength = enableUrpSkyboxGodray && !softIslandLighting ? godrayBlend * urpGodrayMaxStrength : 0f;
             _runtimeSkybox.SetFloat(GodrayStrengthId, strength);
         }
         if (_skyboxHasGodrayPower)
@@ -916,7 +919,7 @@ public class DayNightSkyboxController : MonoBehaviour
             RenderSettings.fogColor = fogCol;
             var seaHaze = Color.Lerp(fogCol, new Color(.80f, .84f, .86f, 1f), daylight * .65f);
             Shader.SetGlobalVector("_SeaHazeColor", QualitySettings.activeColorSpace == ColorSpace.Linear ? (Vector4)seaHaze.linear : (Vector4)seaHaze);
-            Shader.SetGlobalVector("_SeaHazeDistances", new Vector4(450f, 1450f, 35f, 250f));
+            Shader.SetGlobalVector("_SeaHazeDistances", new Vector4(1000f, 2800f, 0f, 0f));
             Shader.SetGlobalFloat("_SeaHazeStrength", softIslandLighting ? 1f : 0f);
             Shader.SetGlobalFloat("_SeaWaterExposure", softIslandLighting ? Mathf.Lerp(.40f, 1f, daylight) : 1f);
             if (_runtimeSkybox != null && _runtimeSkybox.HasProperty("_HazeColor"))

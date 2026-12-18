@@ -2381,6 +2381,7 @@ namespace PillarsAbove
 
             mesh.Clear();
             mesh.SetVertices(lineVertices, 0, outputQuad * 4);
+            SetGridLineCenters(mesh, lineVertices, outputQuad * 4);
             mesh.SetUVs(1, waterSampleCoordinates, 0, outputQuad * 4);
             mesh.SetIndices(triangles, 0, outputQuad * 12, MeshTopology.Triangles, 0);
             mesh.RecalculateNormals();
@@ -6898,6 +6899,7 @@ namespace PillarsAbove
                     Mathf.InverseLerp(bounds.min.z, bounds.max.z, vertex.z));
             }
             mesh.vertices = lineVertices;
+            SetGridLineCenters(mesh, lineVertices, lineVertices.Length);
             mesh.uv = uvs;
             mesh.uv2 = waterSampleCoordinates;
             mesh.triangles = triangles;
@@ -7115,6 +7117,24 @@ namespace PillarsAbove
             var min = Mathf.Min(a, b);
             var max = Mathf.Max(a, b);
             return ((ulong)(uint)min << 32) | (uint)max;
+        }
+
+        private readonly List<Vector4> gridLineCenterBuffer = new List<Vector4>();
+
+        private void SetGridLineCenters(Mesh mesh, Vector3[] vertices, int count)
+        {
+            var centers = gridLineCenterBuffer;
+            centers.Clear();
+            for (var i = 0; i < count; i += 4)
+            {
+                var a = (vertices[i] + vertices[i + 1]) * .5f;
+                var b = (vertices[i + 2] + vertices[i + 3]) * .5f;
+                centers.Add(new Vector4(a.x, a.y, a.z, 1));
+                centers.Add(new Vector4(a.x, a.y, a.z, 1));
+                centers.Add(new Vector4(b.x, b.y, b.z, 1));
+                centers.Add(new Vector4(b.x, b.y, b.z, 1));
+            }
+            mesh.SetUVs(2, centers);
         }
 
         private void WriteWaterLineVertices(

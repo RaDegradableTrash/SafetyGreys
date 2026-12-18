@@ -100,9 +100,10 @@ public static class IndustrialWorldVisualAudit
         var mist = world.GetComponentsInChildren<MeshRenderer>().Single(renderer => renderer.name == "Local Island Shore Mist");
         var prefix = $"SafetyGreys-industrial-{world.IslandSeed}-zoom-{distance:F0}";
         var fogged = Capture(prefix + ".png");
+        var wasEnabled=mist.enabled;
         mist.enabled = false;
         var clear = Capture(prefix + "-clear.png");
-        mist.enabled = true;
+        mist.enabled = wasEnabled;
         var terrain = world.GetComponentsInChildren<MeshRenderer>().Where(renderer => renderer.name.StartsWith("Pillar Surface ")).ToArray();
         var layers = terrain.Select(renderer => renderer.gameObject.layer).ToArray();
         var oldMask = camera.cullingMask; var oldFlags = camera.clearFlags; var oldBackground = camera.backgroundColor;

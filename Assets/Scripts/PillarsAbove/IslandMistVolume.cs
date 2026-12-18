@@ -14,7 +14,7 @@ namespace PillarsAbove
         private Color lastColor;
         public Bounds WorldBounds { get; private set; }
         public float BandWidth { get; private set; }
-        public float MaximumOpacity => .32f;
+        public float MaximumOpacity => 0f;
         public bool HasCoastField => coastField != null && surface != null;
         public Texture2D CoastDistanceTexture => coastField;
 
@@ -59,6 +59,8 @@ namespace PillarsAbove
             surface.GetComponent<MeshFilter>().sharedMesh = mesh;
             var renderer = surface.GetComponent<MeshRenderer>();
             renderer.sharedMaterial = material;
+            // Keep the coast field for water depth; cloud volumes belong offshore.
+            renderer.enabled = false;
             renderer.shadowCastingMode = ShadowCastingMode.Off;
             renderer.receiveShadows = false;
         }

@@ -18,6 +18,8 @@ public static class CameraWaterMotionAudit
     private static int stage;
     private static float capturedAt;
     private static string report;
+    private static int sequenceFrame;
+    private static float sequenceTime;
     static CameraWaterMotionAudit() { EditorApplication.update += Tick; }
 
     [MenuItem("Tools/Pillars Above/Audit Camera And Noise Water")]
@@ -55,16 +57,53 @@ public static class CameraWaterMotionAudit
                 }
                 Pose(camera, 480, 32);
                 Capture(camera, "overview");
+                Pose(camera, 1200, 32);
+                Capture(camera, "zoom-out");
+                Pose(camera, 480, 8);
+                Capture(camera, "horizon");
                 Pose(camera, 220, 12);
                 Capture(camera, "water-a");
+                var mist=world.GetComponent<IslandMistVolume>();
+                var best=float.NegativeInfinity; var shore=Vector3.zero;
+                for(var z=mist.WorldBounds.min.z;z<mist.WorldBounds.max.z;z+=5)
+                for(var x=mist.WorldBounds.min.x;x<mist.WorldBounds.max.x;x+=5)
+                {
+                    var p=new Vector3(x,world.WaterHeight,z); var distance=mist.ShoreDistance(p);
+                    var score=Vector3.Dot(p,new Vector3(-.67f,0,-.74f));
+                    if(distance>8 && distance<15 && score>best) { best=score; shore=p; }
+                }
+                camera.transform.position=shore+Quaternion.Euler(20,42,0)*Vector3.back*130+Vector3.up*4;
+                camera.transform.LookAt(shore+Vector3.up*4);
                 capturedAt = Time.realtimeSinceStartup;
+                sequenceTime=capturedAt; sequenceFrame=0;
                 stage = 1;
                 return;
             }
-            if (Time.realtimeSinceStartup - capturedAt < 3f) return;
+            if(sequenceFrame<24)
+            {
+                if(Time.realtimeSinceStartup-sequenceTime<.2f) return;
+                Capture(camera,"sequence-"+sequenceFrame.ToString("D2"));
+                sequenceFrame++; sequenceTime=Time.realtimeSinceStartup;
+                return;
+            }
             Capture(camera, "water-b");
             world.GetComponent<WaterGridGenerator>().ShowGlobalHoverGrid(Color.yellow);
             Capture(camera, "water-grid");
+            var gridMeshes = world.GetComponentsInChildren<MeshFilter>(true).Where(f=>f.sharedMesh!=null && f.name.Contains("Water") && f.name.Contains("Grid"));
+            foreach(var filter in gridMeshes)
+                Require(filter.sharedMesh.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.TexCoord2), "Grid has screen-width centerlines");
+            Require(world.GetComponent<IslandMistVolume>().MaximumOpacity==0, "No cloud-like shore mist");
+            var cycleLater = UnityEngine.Object.FindAnyObjectByType<DayNightSkyboxController>();
+            Require(cycleLater.sunDiskSize<=.002f && cycleLater.sunDiskSoftness<=.0002f, "Small celestial discs");
+            foreach(var phase in new[]{.36f,.90f})
+            {
+                cycleLater.timeOfDay=phase;
+                typeof(DayNightSkyboxController).GetMethod("ApplyCycle",Private).Invoke(cycleLater,new object[]{0f,false});
+                camera.cullingMask=0;
+                camera.transform.position=new Vector3(0,world.WaterHeight+80,-700);
+                camera.transform.rotation=Quaternion.LookRotation(phase<.5f ? -cycleLater.sunLight.transform.forward : -cycleLater.moonLight.transform.forward);
+                Capture(camera, phase<.5f ? "sun" : "moon");
+            }
             File.WriteAllText(Path.Combine(Path.GetTempPath(), "SafetyGreys-camera-water.txt"), report);
             Debug.Log("CAMERA WATER AUDIT PASSED\n" + report);
             SessionState.SetBool(Active, false);
@@ -126,7 +165,7 @@ public static class CameraWaterMotionAudit
     {
         var ocean = Probe("PillarsAboveOceanFoam.shader", "appdata v; v.vertex=mul(unity_WorldToObject,float4(xz.x,0,xz.y,1)); v.normal=float3(0,1,0); v.uv=0; return float4(vert(v).worldPosition,1);", water, 0);
         var oceanLater = Probe("PillarsAboveOceanFoam.shader", "appdata v; v.vertex=mul(unity_WorldToObject,float4(xz.x,0,xz.y,1)); v.normal=float3(0,1,0); v.uv=0; return float4(vert(v).worldPosition,1);", water, 8);
-        var grid = Probe("PillarsAboveGridHighlight.shader", "appdata v; v.vertex=mul(unity_WorldToObject,float4(xz.x,0,xz.y,1)); v.uv=0; v.waterSampleXZ=xz; return float4(vert(v).worldPosition,1);", water, 8);
+        var grid = Probe("PillarsAboveGridHighlight.shader", "appdata v; v.vertex=mul(unity_WorldToObject,float4(xz.x,0,xz.y,1)); v.uv=0; v.waterSampleXZ=xz; v.lineCenter=0; return float4(vert(v).worldPosition,1);", water, 8);
         var terrain = Probe("PillarsAboveStratifiedPillar.shader", "return float4(xz.x, DynamicWaterY(float3(xz.x,0,xz.y)), xz.y,1);", water, 8);
         const string depth = "return float4(WaterDepthColor(xz, length(xz)*.3, _DepthColorRange, _ShallowColor.rgb, _MidColor.rgb, _DeepColor.rgb),1);";
         var colorA = Probe("PillarsAboveOceanFoam.shader", depth, water, 0);
@@ -197,8 +236,35 @@ public static class CameraWaterMotionAudit
         var read = new Texture2D(1200, 800, TextureFormat.RGB24, false);
         read.ReadPixels(new Rect(0, 0, 1200, 800), 0, 0); read.Apply();
         File.WriteAllBytes(Path.Combine(Path.GetTempPath(), "SafetyGreys-noise-" + name + ".png"), read.EncodeToPNG());
+        if(name=="water-grid") AuditGridContinuity(read.GetPixels32(),1200,800);
         RenderTexture.active = old; camera.targetTexture = null;
         RenderTexture.ReleaseTemporary(rt); UnityEngine.Object.DestroyImmediate(read);
+    }
+
+    private static void AuditGridContinuity(Color32[] pixels,int width,int height)
+    {
+        var mask=pixels.Select(c=>c.g>90 && c.r>c.b*1.8f && c.g>c.b*1.4f).ToArray();
+        var queue=new int[pixels.Length]; int total=0, connected=0;
+        for(var seed=0;seed<mask.Length;seed++)
+        {
+            if(!mask[seed]) continue;
+            int tail=1; queue[0]=seed; mask[seed]=false;
+            for(int head=0;head<tail;head++)
+            {
+                int x=queue[head]%width,y=queue[head]/width;
+                for(int dy=-1;dy<=1;dy++) for(int dx=-1;dx<=1;dx++)
+                {
+                    int xx=x+dx,yy=y+dy;
+                    if(xx<0 || xx>=width || yy<0 || yy>=height) continue;
+                    int next=yy*width+xx;
+                    if(mask[next]) { mask[next]=false; queue[tail++]=next; }
+                }
+            }
+            total+=tail; if(tail>=20) connected+=tail;
+        }
+        float fraction=connected/(float)Math.Max(total,1);
+        report+=$"Grid yellow pixels={total}, connected-line fraction={fraction:F4}\n";
+        Require(total>500 && fraction>.75f,"Yellow grid forms connected lines, not isolated dots: "+report);
     }
 
     private static void Require(bool condition, string message)

@@ -61,7 +61,7 @@ namespace PillarsAbove
             controlledCamera.orthographic = false;
             controlledCamera.fieldOfView = 36f;
             controlledCamera.nearClipPlane = 0.1f;
-            controlledCamera.farClipPlane = 2000f;
+            controlledCamera.farClipPlane = 8000f;
         }
 
         private void LateUpdate()
