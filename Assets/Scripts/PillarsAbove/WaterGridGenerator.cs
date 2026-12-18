@@ -12,8 +12,6 @@ namespace PillarsAbove
         private const int MaximumShoreSegmentCount = 128;
 
         [SerializeField] private Color waterColor = new Color(0.08f, 0.42f, 0.62f, 1f);
-        [SerializeField] private Color waterGridColor = new Color(0.04f, 0.16f, 0.24f, 0.36f);
-        [SerializeField, Min(0.001f)] private float waterGridLineWidth = 0.016f;
         [SerializeField] private Color hoverGridColor = new Color(1f, 1f, 1f, 0.34f);
         [SerializeField, Min(0.001f)] private float hoverGridLineWidth = 0.012f;
         [SerializeField, Min(0f)] private float hoverGridYOffset = 0.045f;
@@ -32,13 +30,11 @@ namespace PillarsAbove
         private PillarGridGenerator pillarGrid;
         private Mesh waterMesh;
         private Material waterMaterial;
-        private Material waterGridMaterial;
         private Material hoverGridMaterial;
         private GameObject waterSurface;
-        private GameObject waterGridLines;
         private GameObject hoverGridLines;
-        private Mesh waterGridMesh;
         private Mesh hoverGridMesh;
+        private Mesh outerWaterMesh, waterRenderMesh, outerWaterRenderMesh, outerGridMesh;
         private GameObject waterSprayTrigger;
         private ShallowWaterSimulation shallowWaterSimulation;
         private readonly Vector4[] shoreSegments = new Vector4[MaximumShoreSegmentCount];
@@ -88,10 +84,6 @@ namespace PillarsAbove
             {
                 PillarGridGenerator.DestroyRuntimeObject(waterSurface);
             }
-            if (waterGridLines != null)
-            {
-                PillarGridGenerator.DestroyRuntimeObject(waterGridLines);
-            }
             if (hoverGridLines != null)
             {
                 PillarGridGenerator.DestroyRuntimeObject(hoverGridLines);
@@ -101,15 +93,18 @@ namespace PillarsAbove
                 PillarGridGenerator.DestroyRuntimeObject(waterSprayTrigger);
             }
             PillarGridGenerator.DestroyRuntimeObject(waterMesh);
-            PillarGridGenerator.DestroyRuntimeObject(waterGridMesh);
             PillarGridGenerator.DestroyRuntimeObject(hoverGridMesh);
+            DestroySharedWaterMeshes();
 
             waterSurface = new GameObject("Planar Organic Water Quads", typeof(MeshFilter), typeof(MeshRenderer), typeof(MeshCollider), typeof(GeneratedGridClickSurface));
             waterSurface.transform.SetParent(pillarGrid.GetGeneratedRoot(), false);
-            waterMesh = pillarGrid.BuildWaterQuadMesh(WaterQuads, "Planar Townscaper Water Grid");
-            waterSurface.GetComponent<MeshFilter>().sharedMesh = waterMesh;
+            waterMesh = pillarGrid.BuildWaterQuadMesh(WaterQuads, "Planar Townscaper Water Grid", true);
+            outerWaterMesh = pillarGrid.BuildWaterQuadMesh(pillarGrid.Quads, "Shared Outer Water Collision", true);
+            waterRenderMesh = WeldWaterMesh(waterMesh);
+            outerWaterRenderMesh = WeldWaterMesh(outerWaterMesh);
+            waterSurface.GetComponent<MeshFilter>().sharedMesh = waterRenderMesh;
             waterSurface.GetComponent<MeshCollider>().sharedMesh = waterMesh;
-            waterSurface.GetComponent<GeneratedGridClickSurface>().Initialize(pillarGrid, false);
+            waterSurface.GetComponent<GeneratedGridClickSurface>().Initialize(pillarGrid, false, pillarGrid.WaterOutputQuadOffset(0, 0));
             CacheWaterUvBounds();
             CacheWaterShoreSegments();
             materialBindingsDirty = true;
@@ -124,26 +119,6 @@ namespace PillarsAbove
             shallowWaterSimulation = waterSurface.AddComponent<ShallowWaterSimulation>();
             ConfigureWaterSurfaceMaterial(waterMaterial);
 
-            waterGridLines = new GameObject("Organic Water Grid Lines", typeof(MeshFilter), typeof(MeshRenderer));
-            waterGridLines.transform.SetParent(pillarGrid.GetGeneratedRoot(), false);
-            waterGridMesh = pillarGrid.BuildWaterGridLineMesh(
-                WaterQuads,
-                waterGridLineWidth,
-                0.045f,
-                "Organic Water Grid Lines");
-            pillarGrid.ValidateWaterGridLineCoverage(waterGridMesh);
-            waterGridLines.GetComponent<MeshFilter>().sharedMesh = waterGridMesh;
-            if (waterGridMaterial == null)
-            {
-                waterGridMaterial = PillarGridGenerator.CreateHighlightGridMaterial("Water Grid Lines", waterGridColor, true);
-            }
-            ConfigureWaterLineMaterial(waterGridMaterial);
-            var waterGridRenderer = waterGridLines.GetComponent<MeshRenderer>();
-            waterGridRenderer.sharedMaterial = waterGridMaterial;
-            waterGridRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            waterGridRenderer.receiveShadows = false;
-            waterGridLines.SetActive(false);
-
             if (hoverGridMaterial == null)
             {
                 hoverGridMaterial = PillarGridGenerator.CreateHighlightGridMaterial("Water Hover Glow Grid Lines", hoverGridColor, true);
@@ -156,15 +131,83 @@ namespace PillarsAbove
                 WaterQuads,
                 hoverGridLineWidth,
                 hoverGridYOffset,
-                "Water Hover Glow Grid Lines");
+                "Water Hover Glow Grid Lines", true);
+            outerGridMesh = pillarGrid.BuildWaterGridLineMesh(pillarGrid.Quads, hoverGridLineWidth,
+                hoverGridYOffset, "Shared Outer Water Grid Lines", true);
+            pillarGrid.ValidateWaterGridLineCoverage(hoverGridMesh);
             hoverGridLines.GetComponent<MeshFilter>().sharedMesh = hoverGridMesh;
             var hoverGridRenderer = hoverGridLines.GetComponent<MeshRenderer>();
             hoverGridRenderer.sharedMaterial = hoverGridMaterial;
             hoverGridRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             hoverGridRenderer.receiveShadows = false;
+            var repeat = pillarGrid.WaterTileRepeat;
+            var start = -repeat / 2;
+            for (var z = start; z < start + repeat; z++)
+            for (var x = start; x < start + repeat; x++)
+            {
+                if (x == 0 && z == 0) continue;
+                var offset = pillarGrid.GetWaterTileOffset(x, z);
+                var tile = new GameObject($"Water Tile {x},{z}", typeof(MeshFilter), typeof(MeshRenderer),
+                    typeof(MeshCollider), typeof(GeneratedGridClickSurface));
+                tile.transform.SetParent(waterSurface.transform, false);
+                tile.transform.position += offset;
+                tile.GetComponent<MeshFilter>().sharedMesh = outerWaterRenderMesh;
+                tile.GetComponent<MeshCollider>().sharedMesh = outerWaterMesh;
+                tile.GetComponent<GeneratedGridClickSurface>().Initialize(pillarGrid, false, pillarGrid.WaterOutputQuadOffset(x, z));
+                var renderer = tile.GetComponent<MeshRenderer>();
+                renderer.sharedMaterial = waterMaterial;
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                renderer.receiveShadows = true;
+
+                var lines = new GameObject($"Water Grid Tile {x},{z}", typeof(MeshFilter), typeof(MeshRenderer));
+                lines.transform.SetParent(hoverGridLines.transform, false);
+                lines.transform.position += offset;
+                lines.GetComponent<MeshFilter>().sharedMesh = outerGridMesh;
+                var lineRenderer = lines.GetComponent<MeshRenderer>();
+                lineRenderer.sharedMaterial = hoverGridMaterial;
+                lineRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                lineRenderer.receiveShadows = false;
+                var properties = new MaterialPropertyBlock();
+                properties.SetVector("_GridWorldOffset", offset);
+                lineRenderer.SetPropertyBlock(properties);
+            }
             hoverGridLines.SetActive(false);
 
             CreateSprayTrigger(pillarGrid);
+        }
+
+        private static Mesh WeldWaterMesh(Mesh source)
+        {
+            var points = source.vertices;
+            var indices = source.triangles;
+            var unique = new Dictionary<Vector3, int>();
+            var vertices = new List<Vector3>();
+            var remap = new int[points.Length];
+            for (var i = 0; i < points.Length; i++)
+            {
+                if (!unique.TryGetValue(points[i], out var index))
+                {
+                    index = vertices.Count;
+                    unique.Add(points[i], index);
+                    vertices.Add(points[i]);
+                }
+                remap[i] = index;
+            }
+            for (var i = 0; i < indices.Length; i++) indices[i] = remap[indices[i]];
+            var mesh = new Mesh { name = source.name + " Render", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+            mesh.SetVertices(vertices);
+            mesh.triangles = indices;
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        private void DestroySharedWaterMeshes()
+        {
+            PillarGridGenerator.DestroyRuntimeObject(outerWaterMesh);
+            PillarGridGenerator.DestroyRuntimeObject(waterRenderMesh);
+            PillarGridGenerator.DestroyRuntimeObject(outerWaterRenderMesh);
+            PillarGridGenerator.DestroyRuntimeObject(outerGridMesh);
         }
 
         private void Update()
@@ -181,7 +224,6 @@ namespace PillarsAbove
             }
 
             ConfigureWaterSurfaceMaterial(waterMaterial);
-            ConfigureWaterLineMaterial(waterGridMaterial);
             ConfigureWaterHighlightMaterial();
             materialBindingsDirty = false;
 #if UNITY_EDITOR
@@ -204,7 +246,6 @@ namespace PillarsAbove
             {
                 cachedDynamicWaterLevel = waterLevel;
                 ConfigureWaterSurfaceMaterial(waterMaterial);
-                ConfigureWaterLineMaterial(waterGridMaterial);
                 ConfigureWaterHighlightMaterial();
                 ConfigurePillarSurfaceWater(pillarSurfaceMaterial, waterLevel);
                 ConfigurePillarHighlightClip(pillarHighlightMaterial, waterLevel);
@@ -521,7 +562,6 @@ namespace PillarsAbove
 
             cachedSimulationTexture = texture;
             ApplySimulationTexture(waterMaterial, texture);
-            ApplySimulationTexture(waterGridMaterial, texture);
             ApplySimulationTexture(hoverGridMaterial, texture);
             ApplySimulationTexture(boundPillarSurfaceMaterial, texture);
             ApplySimulationTexture(boundPillarHighlightMaterial, texture);
@@ -569,10 +609,9 @@ namespace PillarsAbove
                 PillarGridGenerator.DestroyRuntimeObject(waterSprayTrigger);
             }
             PillarGridGenerator.DestroyRuntimeObject(waterMesh);
-            PillarGridGenerator.DestroyRuntimeObject(waterGridMesh);
             PillarGridGenerator.DestroyRuntimeObject(hoverGridMesh);
+            DestroySharedWaterMeshes();
             PillarGridGenerator.DestroyRuntimeObject(waterMaterial);
-            PillarGridGenerator.DestroyRuntimeObject(waterGridMaterial);
             PillarGridGenerator.DestroyRuntimeObject(hoverGridMaterial);
         }
     }

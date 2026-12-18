@@ -115,11 +115,42 @@ namespace PillarsAbove.BuildingTiles
 
         internal sealed class SurfaceMeshBuilder
         {
+            private static readonly int[][] PlanarFaceCorners =
+            {
+                new[] { 1, 2, 6, 5 }, new[] { 0, 4, 7, 3 },
+                new[] { 2, 3, 7, 6 }, new[] { 0, 1, 5, 4 },
+                new[] { 4, 5, 6, 7 }, new[] { 0, 3, 2, 1 }
+            };
             private readonly Dictionary<TileFace, List<(Vector3[] Points, Vector3[] Normals, int[] Triangles)>> sourceMeshes =
                 new Dictionary<TileFace, List<(Vector3[], Vector3[], int[])>>();
             private readonly List<Vector3> vertices = new List<Vector3>();
             private readonly List<Vector3> normals = new List<Vector3>();
             private readonly List<int> triangles = new List<int>();
+
+            // Terrain faces are planar. Do not expand each one into eight authored octants.
+            // Player buildings continue to use AppendCell and the original WFC geometry.
+            internal void AppendPlanarCell(Vector3[] corners, TileFace exterior)
+            {
+                var center = Vector3.zero;
+                foreach (var corner in corners) center += corner / 8f;
+                for (var face = 0; face < Faces6.Length; face++)
+                {
+                    if ((exterior & Faces6[face]) == 0) continue;
+                    var indices = PlanarFaceCorners[face];
+                    var a = corners[indices[0]];
+                    var b = corners[indices[1]];
+                    var c = corners[indices[2]];
+                    var d = corners[indices[3]];
+                    var normal = Vector3.Cross(b - a, d - a).normalized;
+                    var reverse = Vector3.Dot(normal, (a + b + c + d) * .25f - center) < 0f;
+                    if (reverse) normal = -normal;
+                    var start = vertices.Count;
+                    vertices.Add(a); vertices.Add(b); vertices.Add(c); vertices.Add(d);
+                    for (var i = 0; i < 4; i++) normals.Add(normal);
+                    triangles.Add(start); triangles.Add(start + (reverse ? 2 : 1)); triangles.Add(start + (reverse ? 1 : 2));
+                    triangles.Add(start); triangles.Add(start + (reverse ? 3 : 2)); triangles.Add(start + (reverse ? 2 : 3));
+                }
+            }
 
             internal void AppendCell(Vector3[] corners, TileFace exterior, TileFace exactFaces)
             {

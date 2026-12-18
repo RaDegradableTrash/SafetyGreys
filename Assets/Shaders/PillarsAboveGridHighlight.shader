@@ -10,6 +10,7 @@ Shader "PillarsAbove/GridHighlight"
         _Alpha ("Alpha", Range(0, 1)) = 1
         _UseWorldDistance ("Use World Distance", Float) = 1
         _WaterMode ("Water Mode", Float) = 0
+        _GridWorldOffset ("Repeated Grid World Offset", Vector) = (0, 0, 0, 0)
         _ClipBelowDynamicWater ("Clip Below Dynamic Water", Float) = 0
         _WaterLevel ("Water Level", Float) = 0
         _WaterClipSoftness ("Water Clip Softness", Float) = 0.006
@@ -56,6 +57,7 @@ Shader "PillarsAbove/GridHighlight"
             float _Alpha;
             float _UseWorldDistance;
             float _WaterMode;
+            float4 _GridWorldOffset;
             float _ClipBelowDynamicWater;
             float _WaterLevel;
             float _WaterClipSoftness;
@@ -158,7 +160,7 @@ Shader "PillarsAbove/GridHighlight"
                 float3 worldPosition = mul(unity_ObjectToWorld, v.vertex).xyz;
                 if (_WaterMode > 0.5)
                 {
-                    worldPosition = DisplaceWater(worldPosition, v.waterSampleXZ);
+                    worldPosition = DisplaceWater(worldPosition, v.waterSampleXZ + _GridWorldOffset.xz);
                 }
                 else if (_AnchorBottomToDynamicWater > 0.5 &&
                          abs(worldPosition.y - _WaterLevel) <= max(_DynamicWaterAnchorRange, 0.001))

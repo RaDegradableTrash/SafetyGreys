@@ -42,6 +42,7 @@ public static class WorldRequirementsAudit
                 console = world.GetComponent<WorldCommandConsole>();
                 Require(console != null, "Actual scene did not install its command console.");
                 CheckMetrics();
+                CheckRepeatedWaterPicking();
                 originalSeed = world.IslandSeed;
                 originalFingerprint = Fingerprint();
                 world.IslandGenerated += () => events++;
@@ -147,6 +148,28 @@ public static class WorldRequirementsAudit
         var method = typeof(PillarGridGenerator).GetMethod("GetBandLowerHeight", Private);
         var bottom = (float)method.Invoke(world, new object[] { 0 });
         Require(bottoms.All(value => value == 0) && bottom < world.WaterHeight - 1f, "Refresh exposed raised island foundations.");
+    }
+
+    private static void CheckRepeatedWaterPicking()
+    {
+        var quadIndex = world.Quads.FindIndex(quad => !world.PillarQuads.Contains(quad) &&
+            Mathf.Abs(world.MapWaterVertex(quad.Centroid).x) < world.PillarRadius);
+        Require(quadIndex >= 0, "Water picking fixture is missing.");
+        var quad = world.Quads[quadIndex];
+        var offsetMethod = typeof(PillarGridGenerator).GetMethod("GetWaterTileOffset", Private);
+        foreach (var tile in new[] { Vector2Int.zero, Vector2Int.right, new Vector2Int(-2, -2) })
+        {
+            var offset = (Vector3)offsetMethod.Invoke(world, new object[] { tile.x, tile.y });
+            var center = world.MapWaterVertex(quad.Centroid) + offset;
+            var placed = world.EditorTestPlaceFromWorldRay(new Ray(center + Vector3.up * 20f, Vector3.down), out var key, out _);
+            Require(placed != null, "Shared water tile rejected placement at " + tile);
+            var surface = placed.GetComponent<GeneratedPlacedCellSurface>();
+            Require(surface.HasPlacementIdentity && surface.PlacementQuadId == quad.Id &&
+                surface.PlacementTileX == tile.x && surface.PlacementTileZ == tile.y,
+                "Shared water collider mapped to the wrong logical cell at " + tile);
+            Require(world.EditorTestRemoveCellByKey(key), "Water placement could not be removed.");
+        }
+        Debug.Log("REPEATED WATER PICKING PASSED: center, adjacent and distant tiles retain distinct cell identities and removal.");
     }
 
     private static string Fingerprint()

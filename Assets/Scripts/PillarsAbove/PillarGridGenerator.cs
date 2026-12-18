@@ -181,8 +181,8 @@ namespace PillarsAbove
             { 20, 21, 22, 23 }
         };
 
-        private const int PillarMeshBandsPerChunk = 8;
-        private const float PillarMeshChunkSize = 8f;
+        private const int PillarMeshBandsPerChunk = 32;
+        private const float PillarMeshChunkSize = 24f;
         private static readonly TileFace[] PillarSurfaceFaces =
         {
             TileFace.NegativeY, TileFace.PositiveY, TileFace.NegativeZ,
@@ -1830,20 +1830,10 @@ namespace PillarsAbove
             BuildPillarSurfaceChunks();
             RebuildPillarBuildingTileContext();
 
-            var gridLines = new GameObject("Covered-Tile Pillar Grid Lines", typeof(MeshFilter), typeof(MeshRenderer));
-            gridLines.transform.SetParent(generatedRoot, false);
-            pillarGridLinesObject = gridLines;
-            pillarGridMesh = BuildExtrudedPillarGridLines(pillarGridLineWidth, "Covered-Tile Pillar Grid Lines");
-            gridLines.GetComponent<MeshFilter>().sharedMesh = pillarGridMesh;
-            if (pillarGridMaterial == null)
-            {
-                pillarGridMaterial = CreateGridMaterial("Pillar Grid Lines", pillarGridColor);
-            }
-            var gridRenderer = gridLines.GetComponent<MeshRenderer>();
-            gridRenderer.sharedMaterial = pillarGridMaterial;
-            gridRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            gridRenderer.receiveShadows = false;
-            gridLines.SetActive(false);
+            // The yellow highlight mesh serves both hover and Tab. Do not also
+            // allocate the obsolete, permanently hidden second grid.
+            pillarGridMesh = null;
+            pillarGridLinesObject = null;
 
             var highlightLines = new GameObject("Covered-Tile Pillar Highlight Grid Lines", typeof(MeshFilter), typeof(MeshRenderer));
             highlightLines.transform.SetParent(generatedRoot, false);
@@ -2078,10 +2068,11 @@ namespace PillarsAbove
                     {
                         corners[index] = worldToLocal.MultiplyPoint3x4(corners[index]);
                     }
-                    // Terrace edges join at different band heights. Keep the authored face
-                    // at the cell boundary wherever bevels would leave the substrate open.
+                    // Terrace faces remain on the exact cell boundary so different
+                    // column heights cannot expose gaps behind beveled geometry.
                     var exactFaces = pillarColumnTops != null ? exposed : carved;
-                    pillarSurfaceBuilder.AppendCell(corners, exposed, exactFaces);
+                    if (exactFaces == exposed) pillarSurfaceBuilder.AppendPlanarCell(corners, exposed);
+                    else pillarSurfaceBuilder.AppendCell(corners, exposed, exactFaces);
                     surfaceCellCount++;
                 }
             }
@@ -2114,23 +2105,9 @@ namespace PillarsAbove
             }
 
             pillarBuildingTileContext.Clear();
-            for (var quadIndex = 0; quadIndex < PillarQuads.Count; quadIndex++)
-            {
-                var quad = PillarQuads[quadIndex];
-                for (var band = PillarColumnBottom(quadIndex); band < PillarColumnTop(quadIndex); band++)
-                {
-                    var key = BuildPillarSolidCellKey(quadIndex, band);
-                    var corners = BuildPillarSolidCellCorners(quad, band);
-                    if (removedPillarBuildingTileCells.Contains(new Vector2Int(quadIndex, band)))
-                    {
-                        pillarBuildingTileContext.AddCarvedCell(corners);
-                    }
-                    else
-                    {
-                        pillarBuildingTileContext.AddCell(key, corners);
-                    }
-                }
-            }
+            // This non-null context only preserves placement animation policy. Terrain
+            // occupancy is queried through column heights and the carved-cell set.
+            // Buildings deliberately exclude terrain from their WFC topology.
             pillarBuildingTileContextDirty = false;
         }
 
@@ -2320,7 +2297,7 @@ namespace PillarsAbove
             public int[] Indices = Array.Empty<int>();
             public readonly List<Vector3> JointCenters = new List<Vector3>();
             public readonly List<Vector3> JointNormals = new List<Vector3>();
-            public readonly HashSet<Vector3Int> JointKeys = new HashSet<Vector3Int>();
+            public readonly Dictionary<Vector3Int, int> JointKeys = new Dictionary<Vector3Int, int>();
 
             public void Reset(int maxQuads)
             {
@@ -2454,7 +2431,7 @@ namespace PillarsAbove
         private static void RegisterWorldLineJoint(
             List<Vector3> centers,
             List<Vector3> normals,
-            HashSet<Vector3Int> keys,
+            Dictionary<Vector3Int, int> keys,
             Vector3 center,
             Vector3 normal)
         {
@@ -2462,18 +2439,15 @@ namespace PillarsAbove
                 Mathf.RoundToInt(center.x * 1000f),
                 Mathf.RoundToInt(center.y * 1000f),
                 Mathf.RoundToInt(center.z * 1000f));
-            if (keys.Add(key))
+            if (!keys.TryGetValue(key, out var index))
             {
+                keys.Add(key, centers.Count);
                 centers.Add(center);
                 normals.Add(normal);
             }
             else
             {
-                var index = centers.FindIndex(existing => Vector3.SqrMagnitude(existing - center) < 0.000001f);
-                if (index >= 0)
-                {
-                    normals[index] = (normals[index] + normal).normalized;
-                }
+                normals[index] = (normals[index] + normal).normalized;
             }
         }
 
@@ -2755,7 +2729,7 @@ namespace PillarsAbove
             gridHit = new GridSurfaceHit
             {
                 Collider = hit.collider,
-                MeshQuadIndex = meshQuadIndex,
+                MeshQuadIndex = meshQuadIndex + (selectedGridSurface != null ? selectedGridSurface.WaterQuadOffset : 0),
                 IsPillar = selectedGridSurface != null && selectedGridSurface.IsPillarSurface,
                 PlacedCell = selectedPlacedSurface,
                 Corners = corners,
@@ -6706,9 +6680,9 @@ namespace PillarsAbove
             public Vector3[] PlacementCellCorners;
         }
 
-        internal Mesh BuildWaterQuadMesh(List<Quad> quads, string meshName)
+        internal Mesh BuildWaterQuadMesh(List<Quad> quads, string meshName, bool singleTile = false)
         {
-            var repeat = Mathf.Max(1, waterTileRepeat);
+            var repeat = singleTile ? 1 : Mathf.Max(1, waterTileRepeat);
             var startTile = -repeat / 2;
             var endTile = startTile + repeat - 1;
             var centralQuadCount = quads.Count;
@@ -6777,9 +6751,9 @@ namespace PillarsAbove
             triangles[triangleBase + 5] = vertexBase + 2;
         }
 
-        internal Mesh BuildWaterGridLineMesh(List<Quad> quads, float lineWidth, float surfaceOffset, string meshName)
+        internal Mesh BuildWaterGridLineMesh(List<Quad> quads, float lineWidth, float surfaceOffset, string meshName, bool singleTile = false)
         {
-            var repeat = Mathf.Max(1, waterTileRepeat);
+            var repeat = singleTile ? 1 : Mathf.Max(1, waterTileRepeat);
             var startTile = -repeat / 2;
             var endTile = startTile + repeat - 1;
             var tileEdgePairs = new List<Vector2Int>();
@@ -7274,7 +7248,18 @@ namespace PillarsAbove
             }
         }
 
-        private Vector3 GetWaterTileOffset(int tileX, int tileZ)
+        internal int WaterTileRepeat => Mathf.Max(1, waterTileRepeat);
+
+        internal int WaterOutputQuadOffset(int tileX, int tileZ)
+        {
+            var repeat = WaterTileRepeat;
+            var start = -repeat / 2;
+            var ordinal = (tileZ - start) * repeat + tileX - start;
+            var centralOrdinal = -start * (repeat + 1);
+            return ordinal * Quads.Count - (ordinal > centralOrdinal ? Quads.Count - waterQuads.Count : 0);
+        }
+
+        internal Vector3 GetWaterTileOffset(int tileX, int tileZ)
         {
             var scale = pillarWorldRadius / Mathf.Max(0.0001f, pillarRadius);
             var tileWidth = Mathf.PI * 2f * scale;
@@ -7920,14 +7905,16 @@ namespace PillarsAbove
     {
         private PillarGridGenerator generator;
         private bool pillarSurface;
+        public int WaterQuadOffset { get; private set; }
 
         public PillarGridGenerator Generator => generator;
         public bool IsPillarSurface => pillarSurface;
 
-        public void Initialize(PillarGridGenerator owner, bool isPillar)
+        public void Initialize(PillarGridGenerator owner, bool isPillar, int waterQuadOffset = 0)
         {
             generator = owner;
             pillarSurface = isPillar;
+            WaterQuadOffset = waterQuadOffset;
         }
 
         private void OnMouseDown()
