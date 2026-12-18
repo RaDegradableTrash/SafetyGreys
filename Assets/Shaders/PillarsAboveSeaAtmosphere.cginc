@@ -88,7 +88,10 @@ void SeaVolumeClouds(float3 direction, float sceneDistance, out float3 color, ou
         float seed=CloudHash3(float3(cell,17));
         float2 center=(float2(CloudHash3(float3(cell,3)),CloudHash3(float3(cell,9)))-.5)*.20;
         float radial=length((frac(p.xz/650.0)-.5-center)*2);
-        float towerHeight=lerp(420,1150,seed);
+        // Far banks gradually lower and flatten into the horizon haze.
+        float bankDistance=distance((cell+.5)*650.0,_WorldSpaceCameraPos.xz);
+        float horizonScale=lerp(1,.24,smoothstep(1000,2600,bankDistance));
+        float towerHeight=lerp(420,1150,seed)*horizonScale;
         float towerY=(p.y-baseY)/towerHeight;
         float3 lobe=float3((frac(p.x/650.0)-.5-center.x)/.42,(towerY-.46)/.50,(frac(p.z/650.0)-.5-center.y)/.42);
         float mass=1-smoothstep(.80,1.08,length(lobe)+(body-.5)*.20);

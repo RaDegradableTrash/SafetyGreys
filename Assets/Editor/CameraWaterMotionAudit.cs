@@ -163,7 +163,7 @@ public static class CameraWaterMotionAudit
         {
             type.GetField("orbitPitch",Private).SetValue(controller,angle);
             transform.Invoke(controller,null);
-            Require(controller.transform.position.y>=UnityEngine.Object.FindAnyObjectByType<WaterGridGenerator>().SampleSurfaceHeight(new Vector2(controller.transform.position.x,controller.transform.position.z),Time.time)+2.99f,"Free orbit stays above water at "+angle);
+            Require(controller.transform.position.y>=UnityEngine.Object.FindAnyObjectByType<WaterGridGenerator>().SampleRenderedSurfaceHeight(new Vector2(controller.transform.position.x,controller.transform.position.z),Time.time)+2.99f,"Free orbit stays above water at "+angle);
         }
         type.GetField("orbitPitch",Private).SetValue(controller,32f);
         transform.Invoke(controller,null);
@@ -176,6 +176,15 @@ public static class CameraWaterMotionAudit
 
     private static void AuditGpu(Material water)
     {
+        var gravity=typeof(WaterGridGenerator).GetMethod("GravityCrest",BindingFlags.Static|BindingFlags.NonPublic);
+        Func<float,float> curve=u=>(float)gravity.Invoke(null,new object[]{u});
+        Func<float,float> velocity=u=>(curve(u+.001f)-curve(u-.001f))/.002f;
+        Require(velocity(.15f)>velocity(.30f) && velocity(.30f)>velocity(.45f) && velocity(.45f)>0,
+            "Rising water slows toward crest");
+        Require(velocity(.55f)<0 && velocity(.70f)<velocity(.55f) && velocity(.85f)<velocity(.70f),
+            "Falling water accelerates downward");
+        Require(Mathf.Abs(curve(.99999f)-curve(.00001f))<.001f,"Trough return is continuous");
+        report+="Gravity rise/fall velocity and trough continuity passed\n";
         var ocean = Probe("PillarsAboveOceanFoam.shader", "appdata v; v.vertex=mul(unity_WorldToObject,float4(xz.x,0,xz.y,1)); v.normal=float3(0,1,0); v.uv=0; return float4(vert(v).worldPosition,1);", water, 0);
         var oceanLater = Probe("PillarsAboveOceanFoam.shader", "appdata v; v.vertex=mul(unity_WorldToObject,float4(xz.x,0,xz.y,1)); v.normal=float3(0,1,0); v.uv=0; return float4(vert(v).worldPosition,1);", water, 8);
         var grid = Probe("PillarsAboveGridHighlight.shader", "appdata v; v.vertex=mul(unity_WorldToObject,float4(xz.x,0,xz.y,1)); v.uv=0; v.waterSampleXZ=xz; v.lineCenter=0; return float4(vert(v).worldPosition,1);", water, 8);

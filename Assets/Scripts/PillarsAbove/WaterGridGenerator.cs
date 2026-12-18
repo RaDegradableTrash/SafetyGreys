@@ -25,12 +25,45 @@ namespace PillarsAbove
         [SerializeField, Range(0f, 1f)] private float gerstnerSteepness = 0.48f;
         [SerializeField, Range(0f, 1f)] private float realtimeShadowStrength = 0.82f;
 
+        private Vector3[] waterCollisionVertices, outerCollisionVertices;
+        private readonly RaycastHit[] waterHeightHits = new RaycastHit[16];
+        public float SampleRenderedSurfaceHeight(Vector2 xz, float time)
+        {
+            // Follow the actual rendered triangle interpolation, including sharp troughs.
+            var count=Physics.RaycastNonAlloc(new Vector3(xz.x,GetWorldWaterLevel()+2000,xz.y),Vector3.down,waterHeightHits,4000,~0,QueryTriggerInteraction.Ignore);
+            for(var i=0;i<count;i++)
+            {
+                var hit=waterHeightHits[i];
+                var surface=hit.collider.GetComponent<GeneratedGridClickSurface>();
+                if(surface==null || surface.IsPillarSurface || hit.triangleIndex<0) continue;
+                var collider=hit.collider as MeshCollider;
+                var vertices=collider.sharedMesh==waterMesh ? waterCollisionVertices : outerCollisionVertices;
+                if(vertices==null) continue;
+                var v=hit.triangleIndex/2*4;
+                if(v+3>=vertices.Length) continue;
+                var a=hit.collider.transform.TransformPoint(vertices[v]);
+                var b=hit.collider.transform.TransformPoint(vertices[v+(hit.triangleIndex%2==0 ? 2 : 3)]);
+                var c=hit.collider.transform.TransformPoint(vertices[v+(hit.triangleIndex%2==0 ? 1 : 2)]);
+                var weights=hit.barycentricCoordinate;
+                return SampleSurfaceHeight(new Vector2(a.x,a.z),time)*weights.x
+                    +SampleSurfaceHeight(new Vector2(b.x,b.z),time)*weights.y
+                    +SampleSurfaceHeight(new Vector2(c.x,c.z),time)*weights.z;
+            }
+            return SampleSurfaceHeight(xz,time);
+        }
         public float SampleSurfaceHeight(Vector2 xz, float time)
         {
-            var t=time*waveSpeed;
-            var a=MotionNoise(xz/primaryWaveLength+new Vector2(t*.075f,-t*.046f));
-            var b=MotionNoise(xz/secondaryWaveLength+new Vector2(19.3f-t*.052f,8.7f+t*.061f));
-            return GetWorldWaterLevel()+((a*.72f+b*.28f)*2f-1f)*waveAmplitude;
+            var period=Mathf.Sqrt(16*Mathf.Max(waveAmplitude,.1f)/9.81f)*(4.2f/Mathf.Max(waveSpeed,.01f));
+            var a=Vector2.Dot(xz,new Vector2(.91f,.42f))/primaryWaveLength+MotionNoise(xz/primaryWaveLength)*.35f;
+            var b=Vector2.Dot(xz,new Vector2(-.72f,.69f))/secondaryWaveLength+MotionNoise(xz/secondaryWaveLength+new Vector2(19.3f,8.7f))*.25f;
+            return GetWorldWaterLevel()+waveAmplitude*(GravityCrest(time/period+a)*.84f+GravityCrest(time/period*.81f+b)*.16f);
+        }
+        private static float GravityCrest(float phase)
+        {
+            var u=Mathf.Repeat(phase,1f); const float edge=.04f;
+            if(u<edge) u=u*u*(2*edge-u)/(edge*edge);
+            else if(u>1-edge) { var v=1-u; u=1-v*v*(2*edge-v)/(edge*edge); }
+            return 1-8*(u-.5f)*(u-.5f);
         }
         private static float MotionHash(Vector2 p)
         {
@@ -123,6 +156,8 @@ namespace PillarsAbove
             waterSurface.transform.SetParent(pillarGrid.GetGeneratedRoot(), false);
             waterMesh = pillarGrid.BuildWaterQuadMesh(WaterQuads, "Planar Townscaper Water Grid", true);
             outerWaterMesh = pillarGrid.BuildWaterQuadMesh(pillarGrid.Quads, "Shared Outer Water Collision", true);
+            waterCollisionVertices=waterMesh.vertices;
+            outerCollisionVertices=outerWaterMesh.vertices;
             waterRenderMesh = WeldWaterMesh(waterMesh);
             outerWaterRenderMesh = WeldWaterMesh(outerWaterMesh);
             ExpandWaveBounds(waterRenderMesh);

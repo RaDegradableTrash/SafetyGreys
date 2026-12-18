@@ -307,6 +307,13 @@ Shader "PillarsAbove/OceanFoam"
                 fixed3 waterColor = WaterDepthColor(i.worldPosition.xz, coastDistance, _DepthColorRange,
                     _ShallowColor.rgb, _MidColor.rgb, _DeepColor.rgb);
                 waterColor *= lerp(.98, 1.02, wrappedDiffuse);
+                // Broad Fresnel reflection gives a liquid surface without white glitter
+                // or a moving depth-color pattern. No micro-ripple normal overlay.
+                float fresnel=pow(1-saturate(dot(normal,viewDirection)),5);
+                float3 reflectionTint=lerp(waterColor*1.06,_HorizonColor.rgb*.55,.4);
+                waterColor=lerp(waterColor,reflectionTint,fresnel*.32);
+                float sheen=pow(saturate(dot(normal,normalize(viewDirection+lightDirection))),96)*.12;
+                waterColor+=float3(.02,.06,.08)*sheen;
                 // Depth colors are stationary; wave normals contribute only subtle lighting.
                 waterColor *= lerp(1.0 - _ShadowStrength, 1.0, attenuation);
 

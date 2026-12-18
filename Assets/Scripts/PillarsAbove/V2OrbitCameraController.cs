@@ -166,7 +166,7 @@ namespace PillarsAbove
         private bool CameraPositionClear(Vector3 point, float seaCeiling)
         {
             if (cameraWater == null && cameraWorld != null) cameraWater = cameraWorld.GetComponent<WaterGridGenerator>();
-            var waterFloor = cameraWater != null ? cameraWater.SampleSurfaceHeight(new Vector2(point.x,point.z),Time.time)+3f : seaCeiling;
+            var waterFloor = cameraWater != null ? cameraWater.SampleRenderedSurfaceHeight(new Vector2(point.x,point.z),Time.time)+3f : seaCeiling;
             if (point.y < waterFloor) return false;
             var count = Physics.OverlapSphereNonAlloc(point, .7f, cameraOverlaps, ~0, QueryTriggerInteraction.Ignore);
             for (var i = 0; i < count; i++)
