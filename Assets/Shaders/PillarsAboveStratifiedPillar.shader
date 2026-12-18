@@ -44,6 +44,7 @@ Shader "PillarsAbove/StratifiedPillar"
         #pragma surface surf IslandDiffuse fullforwardshadows addshadow noambient
         #pragma target 3.0
         #include "PillarsAboveLighting.cginc"
+        #include "PillarsAboveWaterMotion.cginc"
 
         fixed4 _BottomColor;
         fixed4 _MiddleColor;
@@ -83,15 +84,6 @@ Shader "PillarsAbove/StratifiedPillar"
             float3 worldNormal;
         };
 
-        void AddVerticalWaterWave(inout float waterY, float2 sampleXZ, float2 direction, float length, float amplitude, float speedScale)
-        {
-            float2 dir = normalize(direction);
-            float safeLength = max(length, 0.001);
-            float waveNumber = TwoPi / safeLength;
-            float phase = dot(sampleXZ, dir) * waveNumber + _Time.y * _WaveSpeed * speedScale;
-            waterY += amplitude * sin(phase);
-        }
-
         float2 WaterWorldUv(float3 worldPosition)
         {
             return saturate((worldPosition.xz - _WaterUvMin.xy) / max(_WaterUvSize.xy, float2(0.001, 0.001)));
@@ -99,18 +91,8 @@ Shader "PillarsAbove/StratifiedPillar"
 
         float DynamicWaterY(float3 worldPosition)
         {
-            float waterY = _WaterLevel;
-            AddVerticalWaterWave(waterY, worldPosition.xz, float2(0.91, 0.42), _PrimaryWaveLength * 1.22, _WaveAmplitude * 0.34, 0.74);
-            AddVerticalWaterWave(waterY, worldPosition.xz, float2(-0.72, 0.69), _PrimaryWaveLength * 0.73, _WaveAmplitude * 0.23, 0.96);
-            AddVerticalWaterWave(waterY, worldPosition.xz, float2(0.25, 0.97), _SecondaryWaveLength * 1.34, _WaveAmplitude * 0.13, 1.24);
-            AddVerticalWaterWave(waterY, worldPosition.xz, float2(-0.93, -0.36), _SecondaryWaveLength * 0.86, _WaveAmplitude * 0.07, 1.54);
-
-            float radialDistance = length(worldPosition.xz);
-            float radialEnvelope = 1.0 - smoothstep(18.0, 62.0, radialDistance);
-            float radialPhaseA = radialDistance * 0.46 - _Time.y * _WaveSpeed * 1.28;
-            float radialPhaseB = radialDistance * 0.25 - _Time.y * _WaveSpeed * 0.76 + 1.7;
-            waterY += (sin(radialPhaseA) * 0.72 + sin(radialPhaseB) * 0.28)
-                * _WaveAmplitude * 0.20 * radialEnvelope;
+            float waterY = _WaterLevel + WaterNoiseHeight(worldPosition.xz, _Time.y, _WaveAmplitude,
+                _WaveSpeed, _PrimaryWaveLength, _SecondaryWaveLength);
             waterY += tex2D(_SimulationTex, WaterWorldUv(worldPosition)).r * _Displacement;
             return waterY;
         }

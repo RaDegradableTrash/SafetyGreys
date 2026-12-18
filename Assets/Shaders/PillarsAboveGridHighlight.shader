@@ -48,6 +48,7 @@ Shader "PillarsAbove/GridHighlight"
             #pragma fragment frag
             #pragma target 3.0
             #include "UnityCG.cginc"
+            #include "PillarsAboveWaterMotion.cginc"
 
             fixed4 _Color;
             fixed4 _EmissionColor;
@@ -94,31 +95,11 @@ Shader "PillarsAbove/GridHighlight"
                 float2 uv : TEXCOORD1;
             };
 
-            void AddVerticalWaterWave(inout float3 position, float2 direction, float length, float amplitude, float speedScale)
-            {
-                float2 dir = normalize(direction);
-                float safeLength = max(length, 0.001);
-                float waveNumber = TwoPi / safeLength;
-                float phase = dot(position.xz, dir) * waveNumber + _Time.y * _WaveSpeed * speedScale;
-                float sine = sin(phase);
-                position.y += amplitude * sine;
-            }
-
             float3 OceanPosition(float3 worldPosition)
             {
-                float3 displaced = worldPosition;
-                AddVerticalWaterWave(displaced, float2(0.91, 0.42), _PrimaryWaveLength * 1.22, _WaveAmplitude * 0.34, 0.74);
-                AddVerticalWaterWave(displaced, float2(-0.72, 0.69), _PrimaryWaveLength * 0.73, _WaveAmplitude * 0.23, 0.96);
-                AddVerticalWaterWave(displaced, float2(0.25, 0.97), _SecondaryWaveLength * 1.34, _WaveAmplitude * 0.13, 1.24);
-                AddVerticalWaterWave(displaced, float2(-0.93, -0.36), _SecondaryWaveLength * 0.86, _WaveAmplitude * 0.07, 1.54);
-
-                float radialDistance = length(worldPosition.xz);
-                float radialEnvelope = 1.0 - smoothstep(18.0, 62.0, radialDistance);
-                float radialPhaseA = radialDistance * 0.46 - _Time.y * _WaveSpeed * 1.28;
-                float radialPhaseB = radialDistance * 0.25 - _Time.y * _WaveSpeed * 0.76 + 1.7;
-                displaced.y += (sin(radialPhaseA) * 0.72 + sin(radialPhaseB) * 0.28)
-                    * _WaveAmplitude * 0.20 * radialEnvelope;
-                return displaced;
+                worldPosition.y += WaterNoiseHeight(worldPosition.xz, _Time.y, _WaveAmplitude,
+                    _WaveSpeed, _PrimaryWaveLength, _SecondaryWaveLength);
+                return worldPosition;
             }
 
             float SampleWaterVerticalOffset(float3 baseWorldPosition)

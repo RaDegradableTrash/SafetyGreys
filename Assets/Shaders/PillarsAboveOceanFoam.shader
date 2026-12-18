@@ -71,6 +71,7 @@ Shader "PillarsAbove/OceanFoam"
             #pragma multi_compile_fwdbase
             #pragma multi_compile_fog
             #include "UnityCG.cginc"
+            #include "PillarsAboveWaterMotion.cginc"
             #include "Lighting.cginc"
             #include "AutoLight.cginc"
             #include "PillarsAboveSeaAtmosphere.cginc"
@@ -181,18 +182,6 @@ Shader "PillarsAbove/OceanFoam"
                 return value;
             }
 
-            float CloudReflectionMask(float2 worldXZ, float fresnel, float normalFacing)
-            {
-                float2 cloudDrift = float2(_Time.y * _CloudReflectionDrift * 0.018, -_Time.y * _CloudReflectionDrift * 0.012);
-                float2 cloudUv = worldXZ * _CloudReflectionScale + cloudDrift;
-                float broadClouds = Fbm(cloudUv);
-                float cloudWisps = Fbm(cloudUv * 2.35 + float2(19.4, -7.1) - cloudDrift * 1.7);
-                float cloudMask = smoothstep(0.27, 0.58, broadClouds * 0.70 + cloudWisps * 0.38);
-                float softEdge = smoothstep(0.18, 0.76, Fbm(cloudUv * 0.47 + 31.8));
-                float reflectionAngle = saturate(fresnel * 0.54 + (1.0 - normalFacing) * 0.24 + 0.46);
-                return cloudMask * lerp(0.58, 1.0, softEdge) * reflectionAngle;
-            }
-
             float ActualShoreDistance(float2 worldXZ)
             {
                 float2 uv = (worldXZ - _CoastFieldMinSize.xy) / max(_CoastFieldMinSize.zw, .001);
@@ -254,76 +243,17 @@ Shader "PillarsAbove/OceanFoam"
                 }
             }
 
-            void AddGerstnerWave(
-                inout float3 position,
-                inout float3 tangent,
-                inout float3 binormal,
-                float2 direction,
-                float length,
-                float amplitude,
-                float speedScale)
-            {
-                float2 dir = normalize(direction);
-                float safeLength = max(length, 0.001);
-                float waveNumber = TwoPi / safeLength;
-                float phaseWarp = (Fbm(position.xz * (0.030 + speedScale * 0.008) + dir * 23.7 + _Time.y * 0.018) - 0.5) * 4.6;
-                phaseWarp += (Fbm(position.xz * 0.079 - dir * 11.2 - _Time.y * 0.027) - 0.5) * 1.6;
-                float localAmplitude = amplitude * lerp(0.54, 1.28, Fbm(position.xz * 0.058 + dir * 9.3));
-                float phase = dot(position.xz, dir) * waveNumber + _Time.y * _WaveSpeed * speedScale + phaseWarp;
-                float sine = sin(phase);
-                float cosine = cos(phase);
-                position.y += localAmplitude * sine;
-
-                float steepness = _GerstnerSteepness / max(waveNumber * localAmplitude * 5.0, 0.001);
-                float wa = waveNumber * localAmplitude;
-                tangent += float3(
-                    -dir.x * dir.x * steepness * wa * sine,
-                    dir.x * wa * cosine,
-                    -dir.x * dir.y * steepness * wa * sine);
-                binormal += float3(
-                    -dir.x * dir.y * steepness * wa * sine,
-                    dir.y * wa * cosine,
-                    -dir.y * dir.y * steepness * wa * sine);
-            }
-
             float3 OceanPosition(float3 worldPosition, out float3 normal, out float crestEnergy)
             {
-                float3 displaced = worldPosition;
-                float3 tangent = float3(1, 0, 0);
-                float3 binormal = float3(0, 0, 1);
-
-                // Broad directional swells establish readable wave rhythm. Shorter,
-                // weaker crossing waves break repetition without producing lumps.
-                AddGerstnerWave(displaced, tangent, binormal, float2(0.91, 0.42), _PrimaryWaveLength * 1.32, _WaveAmplitude * 0.30, 0.74);
-                AddGerstnerWave(displaced, tangent, binormal, float2(-0.72, 0.69), _PrimaryWaveLength * 0.67, _WaveAmplitude * 0.24, 0.96);
-                AddGerstnerWave(displaced, tangent, binormal, float2(0.25, 0.97), _SecondaryWaveLength * 1.46, _WaveAmplitude * 0.14, 1.24);
-                AddGerstnerWave(displaced, tangent, binormal, float2(-0.93, -0.36), _SecondaryWaveLength * 0.73, _WaveAmplitude * 0.09, 1.54);
-
-                normal = normalize(cross(binormal, tangent));
-                if (normal.y < 0.0)
-                {
-                    normal = -normal;
-                }
-
-                // A pair of broad radial swells lets the sea visibly breathe around
-                // the monolith instead of only sliding past it in one direction.
-                float radialWarp = (Fbm(worldPosition.xz * 0.036 + float2(4.7, -9.1)) - 0.5) * 5.5;
-                float radialDistance = length(worldPosition.xz) + radialWarp;
-                float2 radialDirection = worldPosition.xz / max(radialDistance, 0.001);
-                float radialEnvelope = 1.0 - smoothstep(12.0, 42.0, radialDistance);
-                float radialPhaseA = radialDistance * 0.34 - _Time.y * _WaveSpeed * 1.03 + Fbm(worldPosition.xz * 0.06) * 1.9;
-                float radialPhaseB = radialDistance * 0.19 - _Time.y * _WaveSpeed * 0.64 + Fbm(worldPosition.xz * 0.042 + 18.0) * 2.4;
-                float radialHeight = (sin(radialPhaseA) * 0.72 + sin(radialPhaseB) * 0.28)
-                    * _WaveAmplitude * 0.08 * radialEnvelope;
-                displaced.y += radialHeight;
-                float radialSlope = (cos(radialPhaseA) * 0.46 * 0.72 + cos(radialPhaseB) * 0.25 * 0.28)
-                    * _WaveAmplitude * 0.08 * radialEnvelope;
-                normal = normalize(normal + float3(-radialDirection.x * radialSlope, 0.0, -radialDirection.y * radialSlope));
-
-                float normalizedHeight = saturate((displaced.y - worldPosition.y) / max(_WaveAmplitude, 0.001) * 0.5 + 0.5);
-                float slope = saturate((1.0 - normal.y) * 3.2);
-                crestEnergy = normalizedHeight * 0.72 + slope * 0.58 + saturate(radialHeight) * 0.22;
-                return displaced;
+                float h = WaterNoiseHeight(worldPosition.xz, _Time.y, _WaveAmplitude, _WaveSpeed, _PrimaryWaveLength, _SecondaryWaveLength);
+                float dx = WaterNoiseHeight(worldPosition.xz + float2(.25,0), _Time.y, _WaveAmplitude, _WaveSpeed, _PrimaryWaveLength, _SecondaryWaveLength)
+                         - WaterNoiseHeight(worldPosition.xz - float2(.25,0), _Time.y, _WaveAmplitude, _WaveSpeed, _PrimaryWaveLength, _SecondaryWaveLength);
+                float dz = WaterNoiseHeight(worldPosition.xz + float2(0,.25), _Time.y, _WaveAmplitude, _WaveSpeed, _PrimaryWaveLength, _SecondaryWaveLength)
+                         - WaterNoiseHeight(worldPosition.xz - float2(0,.25), _Time.y, _WaveAmplitude, _WaveSpeed, _PrimaryWaveLength, _SecondaryWaveLength);
+                normal = normalize(float3(-dx/.5, 1, -dz/.5));
+                crestEnergy = 0;
+                worldPosition.y += h;
+                return worldPosition;
             }
 
             float2 WaterWorldUv(float3 worldPosition)
@@ -365,132 +295,27 @@ Shader "PillarsAbove/OceanFoam"
             {
                 float3 geometricNormal = normalize(i.worldNormal);
 
-                // Screen-independent micro ripples keep highlights alive up close
-                // without adding noisy displacement to the silhouette.
-                float2 rippleUvA = i.worldPosition.xz * 0.085 + float2(_Time.y * 0.022, -_Time.y * 0.016);
-                float2 rippleUvB = i.worldPosition.xz * 0.17 + float2(-_Time.y * 0.032, _Time.y * 0.025);
-                float rippleA = Fbm(rippleUvA);
-                float rippleB = Fbm(rippleUvB);
-                float2 rippleGradient = float2(
-                    ddx(rippleA + rippleB * 0.45),
-                    ddy(rippleA + rippleB * 0.45)) * _MicroRippleStrength;
-                float3 normal = normalize(geometricNormal + float3(-rippleGradient.x, 0.0, -rippleGradient.y));
-
+                // Broad geometric swells only: no micro-normal texture, whitecaps,
+                // glitter or moving white cloud reflections on the open sea.
+                float3 normal = geometricNormal;
                 float3 viewDirection = normalize(_WorldSpaceCameraPos.xyz - i.worldPosition);
                 float3 lightDirection = normalize(_WorldSpaceLightPos0.xyz);
-                float3 halfDirection = normalize(lightDirection + viewDirection);
                 UNITY_LIGHT_ATTENUATION(attenuation, i, i.worldPosition);
-                float ndotl = saturate(dot(normal, lightDirection));
-                float wrappedDiffuse = saturate((dot(normal, lightDirection) + 0.38) / 1.38);
-                float ndotv = saturate(dot(normal, viewDirection));
-                float fresnel = pow(1.0 - ndotv, _FresnelPower);
-
-                float2 screenUv = i.screenPosition.xy / max(i.screenPosition.w, 0.0001);
-                float rawSceneDepth = SAMPLE_DEPTH_TEXTURE(_CameraDepthTexture, screenUv);
-                float sceneEyeDepth = LinearEyeDepth(rawSceneDepth);
-                float waterDepth = max(0.0, sceneEyeDepth - i.eyeDepth);
-                float depth01 = saturate(waterDepth / max(_DepthColorRange, 0.001));
-
-                fixed3 waterColor = _MidColor.rgb;
-                waterColor *= lerp(0.88, 1.08, wrappedDiffuse * attenuation);
-                waterColor = lerp(waterColor, waterColor + _DiffuseTint.rgb * 0.10,
-                    wrappedDiffuse * _DiffuseStrength * attenuation);
-                float sunlitCrest = smoothstep(0.58, 0.94, i.height01) * (1.0 - fresnel) * 0.12;
-                waterColor = lerp(waterColor, _MidColor.rgb * 1.10, sunlitCrest);
-
-                float3 reflectionDirection = reflect(-viewDirection, normal);
-                half4 reflectionSample = UNITY_SAMPLE_TEXCUBE(unity_SpecCube0, reflectionDirection);
-                fixed3 environmentReflection = DecodeHDR(reflectionSample, unity_SpecCube0_HDR);
-                fixed3 skyReflection = lerp(_HorizonColor.rgb, environmentReflection, 0.28);
-                waterColor = lerp(waterColor, skyReflection, saturate(fresnel * _ReflectionStrength));
-                float cloudReflection = CloudReflectionMask(i.worldPosition.xz, fresnel, ndotv) * _CloudReflectionStrength;
-                waterColor = lerp(waterColor, _CloudReflectionColor.rgb, saturate(cloudReflection));
-
-                float broadHighlight = pow(saturate(dot(normal, halfDirection)), max(8.0, _Smoothness * 0.24));
-                float sharpHighlight = pow(saturate(dot(normal, halfDirection)), _Smoothness);
-                float glitterNoise = smoothstep(0.54, 0.76, rippleA * 0.62 + rippleB * 0.38);
-                float sunGlitter = (broadHighlight * 0.42 + sharpHighlight * (0.40 + glitterNoise * 0.65))
-                    * _SunGlitterStrength * attenuation;
-                waterColor += _LightColor0.rgb * sunGlitter * 0.72;
-
-                // Realtime shadow map contribution. This is the real pillar/placed
-                // geometry shadow on the water surface, separate from stylized foam
-                // and reflection terms.
-                float realtimeShadow = lerp(1.0 - _ShadowStrength, 1.0, attenuation);
-                waterColor *= saturate(realtimeShadow);
-
-                // Foam is evaluated directly on the displaced water surface. Depth
-                // supplies shoreline contact; wave height and slope supply crest foam.
-                float2 foamFlow = float2(_Time.y * _FoamDrift * 0.16, -_Time.y * _FoamDrift * 0.11);
-                float foamNoise = Fbm(i.worldPosition.xz * _FoamScale + foamFlow);
-                float foamDetail = Fbm(i.worldPosition.xz * (_FoamScale * 2.7) - foamFlow * 1.8);
-                float brokenPattern = smoothstep(0.39, 0.72, foamNoise * 0.72 + foamDetail * 0.38);
-
-                float crestMask = smoothstep(
-                    _CrestFoamThreshold,
-                    _CrestFoamThreshold + max(_CrestFoamWidth, 0.001),
-                    i.crestEnergy);
-                float crestRibbons = smoothstep(0.38, 0.72,
-                    sin(dot(i.worldPosition.xz, normalize(float2(-0.42, 0.91))) * 0.54
-                        - _Time.y * _WaveSpeed * 1.3 + foamNoise * 3.4) * 0.5 + 0.5);
-                float crestFoam = crestMask * lerp(0.28, 1.0, brokenPattern) * lerp(0.62, 1.0, crestRibbons) * _CrestFoamStrength;
-
-                float shoreFoam = 0.0;
-                float shoreBloomRings = 0.0;
-                float shoreRipple = 0.0;
+                float wrappedDiffuse = saturate((dot(normal, lightDirection) + .38) / 1.38);
                 float coastDistance = _HasCoastDistanceField > .5 ? ActualShoreDistance(i.worldPosition.xz)
                     : max(0, length(i.worldPosition.xz - _ShoreCenterRadius.xy) - _ShoreCenterRadius.w);
-                float2 fromShoreCenter = i.worldPosition.xz - _ShoreCenterRadius.xy;
-                // Both the polyline and noisy ring are inside this bound. Beyond the
-                // foam range, either distance produces zero shoreline contribution.
-                float outerShoreRadius = max(_ShoreCenterRadius.w, _ShoreCenterRadius.z + 1.66);
-                float shoreEffectRadius = outerShoreRadius + max(_ShoreFoamDistance, _ShoreRingDistance);
-                UNITY_BRANCH
-                if (_HasCoastDistanceField > .5 ? coastDistance < max(_ShoreFoamDistance, _ShoreRingDistance)
-                    : dot(fromShoreCenter, fromShoreCenter) < shoreEffectRadius * shoreEffectRadius)
-                {
-                    float shoreDistance;
-                    float roundedShoreDistance;
-                    float alongShoreNoise;
-                    SampleShore(i.worldPosition.xz, shoreDistance, roundedShoreDistance, alongShoreNoise);
-                    float lineToRoundBlend = smoothstep(1.4, max(1.5, _ShoreRingDistance * 0.92), shoreDistance);
-                    float shoreMetric = lerp(shoreDistance, roundedShoreDistance, lineToRoundBlend);
-                    float shoreProximity = 1.0 - smoothstep(0.05, _ShoreFoamDistance, shoreMetric);
-                    float shoreRingRange = max(_ShoreRingDistance, 0.001);
-                    float shoreDistance01 = saturate(shoreMetric / shoreRingRange);
-                    float shoreVariation = sin(dot(i.worldPosition.xz, normalize(float2(0.83, -0.56))) * 1.7
-                        + _Time.y * 0.34 + foamDetail * 5.2) * 0.5 + 0.5;
-                    float shoreBreakup = smoothstep(0.42, 0.68,
-                        foamNoise * 0.58 + foamDetail * 0.36 + shoreVariation * 0.18);
-                    float shoreTime = _Time.y * lerp(0.34, 0.74, saturate(_WaveSpeed));
-                    float driftingNoise = Fbm(i.worldPosition.xz * 0.35 + float2(shoreTime * 0.42, -shoreTime * 0.27));
-                    float shoreJitter = (foamNoise - 0.5) * 0.85 + (foamDetail - 0.5) * 0.42
-                        + (alongShoreNoise - 0.5) * 0.95 + (driftingNoise - 0.5) * 0.72;
-                    float movingDistance = shoreMetric - shoreTime;
-                    float bandAOffset = fmod(movingDistance + 8.0 + alongShoreNoise * 1.7, 4.3 + foamNoise * 0.9);
-                    float bandBOffset = fmod(movingDistance + 6.1 + alongShoreNoise * 2.4, 6.4 + foamDetail * 1.1);
-                    float bandCOffset = fmod(movingDistance + 3.7 + foamNoise * 2.1, 8.9 + driftingNoise * 1.6);
-                    float bandA = 1.0 - smoothstep(0.18, 0.88, abs(bandAOffset - (0.82 + shoreJitter * 0.42)));
-                    float bandB = 1.0 - smoothstep(0.36, 1.32, abs(bandBOffset - (2.65 + shoreJitter * 0.92)));
-                    float bandC = 1.0 - smoothstep(0.62, 2.05, abs(bandCOffset - (5.20 + shoreJitter * 1.45)));
-                    float shoreRingMask = saturate(bandA * 0.58 + bandB * 0.44 + bandC * 0.24);
-                    float shoreRingFade = smoothstep(0.01, 0.10, shoreDistance01) * (1.0 - smoothstep(0.86, 1.0, shoreDistance01));
-                    float irregularShoreBreak = smoothstep(0.24, 0.72,
-                        Fbm(i.worldPosition.xz * 0.42 + alongShoreNoise * 4.0 + shoreTime * 0.18)
-                        + Fbm(i.worldPosition.xz * 1.05 - shoreTime * 0.22) * 0.36);
-                    shoreBloomRings = shoreRingMask * shoreRingFade
-                        * lerp(0.18, 1.0, shoreBreakup * irregularShoreBreak)
-                        * _ShoreRingStrength;
-                    shoreFoam = shoreProximity
-                        * smoothstep(0.30, 0.72, shoreBreakup + crestMask * 0.24)
-                        * _ShoreFoamStrength;
-                    shoreRipple = shoreProximity * (0.18 + shoreBreakup * 0.42) + shoreBloomRings * 0.46;
-                }
+                fixed3 waterColor = WaterDepthColor(i.worldPosition.xz, coastDistance, _DepthColorRange,
+                    _ShallowColor.rgb, _MidColor.rgb, _DeepColor.rgb);
+                waterColor *= lerp(.94, 1.04, wrappedDiffuse);
+                waterColor *= lerp(1.0 - _ShadowStrength, 1.0, attenuation);
 
-                float foam = saturate(max(max(crestFoam, shoreFoam), shoreBloomRings));
-                foam *= lerp(0.18, 1.0, smoothstep(0.18, 0.52, foamNoise + foamDetail * 0.28));
-                waterColor = lerp(waterColor, _ShoreRippleColor.rgb, shoreRipple * 0.32);
-                waterColor = lerp(waterColor, _FoamColor.rgb, foam * 0.36 + shoreBloomRings * 0.18);
+                // White contact foam is strictly confined to the actual coastline.
+                float shoreDistance = abs(coastDistance);
+                float shoreNoise = WaterNoise(i.worldPosition.xz * .32 + float2(_Time.y*.08, -_Time.y*.05));
+                float contact = (1.0 - smoothstep(.05, _ShoreFoamDistance, shoreDistance))
+                    * smoothstep(.25, .8, shoreNoise) * _ShoreFoamStrength;
+                float foam = saturate(contact);
+                waterColor = lerp(waterColor, _FoamColor.rgb, foam * .42);
 
                 // Only sea fades into offshore cloud banks. The coast-distance
                 // clearance protects island waters even at maximum camera zoom;
@@ -502,7 +327,7 @@ Shader "PillarsAbove/OceanFoam"
                 float aerial = smoothstep(_SeaHazeDistances.x + cloudDrift * 50.0, _SeaHazeDistances.y, seaDistance)
                     * smoothstep(_SeaHazeDistances.z, cloudBankEdge, coastDistance) * _SeaHazeStrength;
                 waterColor = lerp(waterColor, SeaHazeRadiance(-viewDirection), aerial);
-                float alpha = saturate(_Alpha + fresnel * 0.015 + foam * 0.02);
+                float alpha = _Alpha;
                 fixed4 outputColor = fixed4(waterColor, alpha);
                 UNITY_APPLY_FOG(i.fogCoord, outputColor);
                 return outputColor;

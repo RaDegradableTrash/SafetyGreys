@@ -18,10 +18,10 @@ namespace PillarsAbove
         [SerializeField, Min(0.05f)] private float hoverRevealRadius = 0.8f;
         [SerializeField, Min(0.01f)] private float hoverFadeWidth = 1.9f;
         [SerializeField, Min(1f)] private float hoverRaycastDistance = 1000f;
-        [SerializeField, Min(0f)] private float waveAmplitude = 0.24f;
+        [SerializeField, Min(0f)] private float waveAmplitude = 1.2f;
         [SerializeField, Min(0.01f)] private float waveSpeed = 1.04f;
-        [SerializeField, Min(0.1f)] private float primaryWaveLength = 8.6f;
-        [SerializeField, Min(0.1f)] private float secondaryWaveLength = 3.7f;
+        [SerializeField, Min(0.1f)] private float primaryWaveLength = 26f;
+        [SerializeField, Min(0.1f)] private float secondaryWaveLength = 13f;
         [SerializeField, Range(0f, 1f)] private float gerstnerSteepness = 0.48f;
         [SerializeField, Range(0f, 1f)] private float realtimeShadowStrength = 0.82f;
 
@@ -102,6 +102,8 @@ namespace PillarsAbove
             outerWaterMesh = pillarGrid.BuildWaterQuadMesh(pillarGrid.Quads, "Shared Outer Water Collision", true);
             waterRenderMesh = WeldWaterMesh(waterMesh);
             outerWaterRenderMesh = WeldWaterMesh(outerWaterMesh);
+            ExpandWaveBounds(waterRenderMesh);
+            ExpandWaveBounds(outerWaterRenderMesh);
             waterSurface.GetComponent<MeshFilter>().sharedMesh = waterRenderMesh;
             waterSurface.GetComponent<MeshCollider>().sharedMesh = waterMesh;
             waterSurface.GetComponent<GeneratedGridClickSurface>().Initialize(pillarGrid, false, pillarGrid.WaterOutputQuadOffset(0, 0));
@@ -134,6 +136,8 @@ namespace PillarsAbove
                 "Water Hover Glow Grid Lines", true);
             outerGridMesh = pillarGrid.BuildWaterGridLineMesh(pillarGrid.Quads, hoverGridLineWidth,
                 hoverGridYOffset, "Shared Outer Water Grid Lines", true);
+            ExpandWaveBounds(hoverGridMesh);
+            ExpandWaveBounds(outerGridMesh);
             pillarGrid.ValidateWaterGridLineCoverage(hoverGridMesh);
             hoverGridLines.GetComponent<MeshFilter>().sharedMesh = hoverGridMesh;
             var hoverGridRenderer = hoverGridLines.GetComponent<MeshRenderer>();
@@ -173,7 +177,15 @@ namespace PillarsAbove
             }
             hoverGridLines.SetActive(false);
 
-            CreateSprayTrigger(pillarGrid);
+            // Contact foam is rendered on the coast; no offshore white spray particles.
+        }
+
+        private void ExpandWaveBounds(Mesh mesh)
+        {
+            // GPU displacement is invisible to Unity's CPU frustum culling.
+            var bounds = mesh.bounds;
+            bounds.Expand(new Vector3(0, 2f * (waveAmplitude + InteractiveRippleDisplacement * 4f), 0));
+            mesh.bounds = bounds;
         }
 
         private static Mesh WeldWaterMesh(Mesh source)
@@ -372,9 +384,9 @@ namespace PillarsAbove
 
             if (shader != null && shader.name == "PillarsAbove/OceanFoam")
             {
-                material.SetColor("_ShallowColor", new Color(0.035f, 0.17f, 0.25f, 1f));
+                material.SetColor("_ShallowColor", new Color(0.16f, 0.38f, 0.43f, 1f));
                 material.SetColor("_MidColor", new Color(0.09f, 0.28f, 0.36f, 1f));
-                material.SetColor("_DeepColor", new Color(0.02f, 0.12f, 0.22f, 1f));
+                material.SetColor("_DeepColor", new Color(0.055f, 0.205f, 0.29f, 1f));
                 material.SetColor("_HorizonColor", new Color(0.42f, 0.58f, 0.64f, 1f));
                 material.SetColor("_DiffuseTint", new Color(0.14f, 0.22f, 0.25f, 1f));
                 material.SetColor("_ShoreRippleColor", new Color(0.54f, 0.68f, 0.70f, 1f));
@@ -385,21 +397,21 @@ namespace PillarsAbove
                 material.SetFloat("_PrimaryWaveLength", primaryWaveLength);
                 material.SetFloat("_SecondaryWaveLength", secondaryWaveLength);
                 material.SetFloat("_GerstnerSteepness", gerstnerSteepness);
-                material.SetFloat("_MicroRippleStrength", 0.23f);
+                material.SetFloat("_MicroRippleStrength", 0f);
                 material.SetFloat("_ShoreFoamDistance", 1.6f);
                 material.SetFloat("_ShoreFoamStrength", 0.95f);
                 material.SetFloat("_CrestFoamThreshold", 0.64f);
                 material.SetFloat("_CrestFoamWidth", 0.24f);
-                material.SetFloat("_CrestFoamStrength", 0.35f);
+                material.SetFloat("_CrestFoamStrength", 0f);
                 material.SetFloat("_FoamScale", 0.28f);
                 material.SetFloat("_FoamDrift", 0.5f);
                 ApplyWaterReflectionAndRingParameters(material);
                 material.SetFloat("_Smoothness", 96f);
-                material.SetFloat("_SunGlitterStrength", 0.5f);
-                material.SetFloat("_ReflectionStrength", 0.42f);
+                material.SetFloat("_SunGlitterStrength", 0f);
+                material.SetFloat("_ReflectionStrength", 0f);
                 material.SetFloat("_DiffuseStrength", 0.34f);
                 material.SetFloat("_FresnelPower", 3.2f);
-                material.SetFloat("_DepthColorRange", 7f);
+                material.SetFloat("_DepthColorRange", 65f);
                 material.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Geometry + 20;
             }
 
@@ -425,7 +437,7 @@ namespace PillarsAbove
         private static void ApplyWaterReflectionAndRingParameters(Material material)
         {
             material.SetColor("_CloudReflectionColor", new Color(0.78f, 0.89f, 0.91f, 1f));
-            material.SetFloat("_CloudReflectionStrength", 0.30f);
+            material.SetFloat("_CloudReflectionStrength", 0f);
             material.SetFloat("_CloudReflectionScale", 0.0065f);
             material.SetFloat("_CloudReflectionDrift", 0.16f);
             material.SetFloat("_ShoreRingDistance", 5.5f);

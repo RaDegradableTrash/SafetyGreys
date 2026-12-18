@@ -39,6 +39,8 @@ namespace PillarsAbove
         [SerializeField, Min(0f)] private float orbitSpeed = 13.5f;
         [SerializeField, Min(0f)] private float pitchSpeed = 10f;
         [SerializeField, Min(0f)] private float panSpeed = 0.032f;
+        [SerializeField, Min(0f)] private float keyboardMoveSpeed = 65f;
+        [SerializeField, Min(1f)] private float fastMoveMultiplier = 3f;
         [SerializeField, Min(0f)] private float keyboardVerticalSpeed = 40f;
         [SerializeField, Min(0f)] private float zoomSpeed = 10f;
         [SerializeField] private Vector2 pitchRange = new Vector2(4f, 74f);
@@ -95,19 +97,29 @@ namespace PillarsAbove
                 var delta = (-right * deltaPixels.x - forward * deltaPixels.y) * scale;
                 targetHorizontal += new Vector2(delta.x, delta.z);
             }
-            if (active)
-            {
-                // Pointer displacement drives dragging without cursor warping.
-            }
 
+            // Proportional zoom stays precise nearby and crosses the archipelago quickly.
             orbitDistance = Mathf.Clamp(
-                orbitDistance - Input.mouseScrollDelta.y * zoomSpeed,
-                minimumDistance,
-                maximumDistance);
+                orbitDistance * Mathf.Exp(-Input.mouseScrollDelta.y * zoomSpeed * 0.012f),
+                minimumDistance, maximumDistance);
+            var horizontal = (Input.GetKey(KeyCode.D) ? 1f : 0f) - (Input.GetKey(KeyCode.A) ? 1f : 0f);
+            var forwardInput = (Input.GetKey(KeyCode.W) ? 1f : 0f) - (Input.GetKey(KeyCode.S) ? 1f : 0f);
+            var vertical = (Input.GetKey(KeyCode.E) ? 1f : 0f) - (Input.GetKey(KeyCode.Q) ? 1f : 0f);
+            MoveKeyboard(new Vector2(horizontal, forwardInput), vertical,
+                Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift), Time.unscaledDeltaTime);
+        }
 
-            if (Input.GetKey(KeyCode.Q)) targetHeight -= Time.deltaTime * keyboardVerticalSpeed;
-            if (Input.GetKey(KeyCode.E)) targetHeight += Time.deltaTime * keyboardVerticalSpeed;
-            targetHeight = Mathf.Clamp(targetHeight, verticalRange.x, verticalRange.y);
+        // A yaw-only basis keeps WASD horizontal at every camera pitch.
+        private void MoveKeyboard(Vector2 input, float vertical, bool fast, float deltaTime)
+        {
+            if (WorldCommandConsole.IsOpen) return;
+            var distanceScale = Mathf.Clamp(orbitDistance / 480f, .15f, 2.5f);
+            var speedScale = distanceScale * (fast ? fastMoveMultiplier : 1f) * deltaTime;
+            var planar = Vector2.ClampMagnitude(input, 1f);
+            var movement = Quaternion.Euler(0, orbitYaw, 0) * new Vector3(planar.x, 0, planar.y);
+            targetHorizontal += new Vector2(movement.x, movement.z) * (keyboardMoveSpeed * speedScale);
+            targetHeight = Mathf.Clamp(targetHeight + vertical * keyboardVerticalSpeed * speedScale,
+                verticalRange.x, verticalRange.y);
         }
 
         private void UpdateCameraTransform()
