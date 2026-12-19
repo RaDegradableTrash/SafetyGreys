@@ -137,6 +137,8 @@ public static class CameraWaterMotionAudit
         foreach (var input in new[] { Vector2.up, Vector2.down, Vector2.left, Vector2.right, Vector2.one })
         {
             type.GetField("targetHorizontal", Private).SetValue(controller, origin);
+            type.GetField("planarVelocity", Private).SetValue(controller, Vector2.zero);
+            type.GetField("planarAcceleration", Private).SetValue(controller, Vector2.zero);
             type.GetField("orbitYaw", Private).SetValue(controller, testYaw);
             type.GetField("orbitPitch", Private).SetValue(controller, testPitch);
             transform.Invoke(controller, null);
@@ -151,6 +153,8 @@ public static class CameraWaterMotionAudit
             Require(Mathf.Abs(delta.magnitude - normalDistance) < .001f, "Diagonal and pitch independent speed");
         }
         type.GetField("targetHorizontal", Private).SetValue(controller, origin);
+        type.GetField("planarVelocity", Private).SetValue(controller, Vector2.zero);
+        type.GetField("planarAcceleration", Private).SetValue(controller, Vector2.zero);
         move.Invoke(controller, new object[] { Vector2.up, 0f, true, .25f });
         var fastDistance = ((Vector2)type.GetField("targetHorizontal", Private).GetValue(controller) - origin).magnitude;
         Require(Mathf.Abs(fastDistance / normalDistance - 3f) < .001f, "Shift gives 3x movement");

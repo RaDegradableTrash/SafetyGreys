@@ -563,6 +563,22 @@ public class DayNightSkyboxController : MonoBehaviour
         if (enableWorldFeedback)
             ApplyWorldFeedback(daylight, night, twilight, dawn, dusk, sunAngle);
 
+        // Publish both celestial lights continuously. ForwardBase may switch its
+        // chosen main light at twilight; island and ocean colours must not switch with it.
+        Shader.SetGlobalVector("_IslandSunDirection", sunLight != null ? (Vector4)(-sunLight.transform.forward) : Vector4.zero);
+        Shader.SetGlobalVector("_IslandMoonDirection", moonLight != null ? (Vector4)(-moonLight.transform.forward) : Vector4.zero);
+        var linearLights = QualitySettings.activeColorSpace == ColorSpace.Linear;
+        var sunRadiance = sunLight != null ? (linearLights ? sunLight.color.linear : sunLight.color) * sunLight.intensity : Color.black;
+        var moonRadiance = moonLight != null && enableWorldFeedback ? (linearLights ? moonLight.color.linear : moonLight.color) * moonLight.intensity : Color.black;
+        if (softIslandLighting) moonRadiance = Color.Lerp(new Color(moonRadiance.grayscale, moonRadiance.grayscale, moonRadiance.grayscale), moonRadiance, .25f);
+        Shader.SetGlobalVector("_IslandSunRadiance", sunRadiance);
+        Shader.SetGlobalVector("_IslandMoonRadiance", moonRadiance);
+        if (softIslandLighting)
+        {
+            if (sunLight != null) { RenderSettings.sun = sunLight; sunLight.renderMode = LightRenderMode.ForcePixel; }
+            if (moonLight != null) moonLight.renderMode = LightRenderMode.ForceVertex;
+        }
+
         float godrayBlend = EvaluateGodrayBlend(daylight, twilight);
 
         ApplySkybox(daylight, twilight, godrayBlend);
@@ -798,6 +814,8 @@ public class DayNightSkyboxController : MonoBehaviour
         float twilightBlend = Mathf.SmoothStep(0f, 1f, twilight);
         Color baseSkyColor = Color.Lerp(nightSkyTint, daySkyTint, daylight);
         Color skyColor = Color.Lerp(baseSkyColor, sunsetSkyTint, twilightBlend);
+        var reflectedZenith = skyColor * Mathf.Lerp(nightExposure, dayExposure, daylight);
+        Shader.SetGlobalVector("_SeaReflectionZenith", QualitySettings.activeColorSpace == ColorSpace.Linear ? (Vector4)reflectedZenith.linear : (Vector4)reflectedZenith);
 
         // 🌟 Twilight Sky Saturation Boost for majestic, colorful sunset horizons
         if (twilightBlend > 0.01f)
@@ -921,7 +939,7 @@ public class DayNightSkyboxController : MonoBehaviour
             Shader.SetGlobalVector("_SeaHazeColor", QualitySettings.activeColorSpace == ColorSpace.Linear ? (Vector4)seaHaze.linear : (Vector4)seaHaze);
             Shader.SetGlobalVector("_SeaHazeDistances", new Vector4(1000f, 2800f, 0f, 0f));
             Shader.SetGlobalFloat("_SeaHazeStrength", softIslandLighting ? 1f : 0f);
-            Shader.SetGlobalFloat("_SeaWaterExposure", softIslandLighting ? Mathf.Lerp(.40f, 1f, daylight) : 1f);
+            Shader.SetGlobalFloat("_SeaWaterExposure", softIslandLighting ? Mathf.Lerp(.10f, 1f, daylight) : 1f);
             if (_runtimeSkybox != null && _runtimeSkybox.HasProperty("_HazeColor"))
             {
                 _runtimeSkybox.SetColor("_HazeColor", fogCol);

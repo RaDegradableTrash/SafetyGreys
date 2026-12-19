@@ -82,7 +82,7 @@ public static class WorldPerformanceAudit
             Frames.Clear();
             if (stage++ == 0)
             {
-                camera.GetComponent<AmbientBirdFlock>().BeginPass();
+                UnityEngine.Object.FindAnyObjectByType<AmbientBirdFlock>().BeginPass();
                 warmup = 3;
                 return;
             }

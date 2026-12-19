@@ -102,8 +102,13 @@ Shader "PillarsAbove/StratifiedPillar"
 
         half4 LightingIslandDiffuse(SurfaceOutput s, half3 lightDir, half atten)
         {
-            half wrapped = saturate((dot(normalize(s.Normal), lightDir) + 0.25) / 1.25);
-            return half4(s.Albedo * _LightColor0.rgb * wrapped * atten * 0.65 + s.Emission, s.Alpha);
+            #if defined(UNITY_PASS_FORWARDADD)
+            return 0;
+            #else
+            // Albedo carries the continuous sun + moon contribution. Do not let
+            // Unity's brightest-directional selection change the colour in one frame.
+            return half4(s.Albedo * atten * .65, s.Alpha);
+            #endif
         }
 
         void surf(Input IN, inout SurfaceOutput o)
@@ -146,7 +151,7 @@ Shader "PillarsAbove/StratifiedPillar"
                 IN.worldPos.y);
             stoneColor *= lerp(1.0, 0.82, wetness);
 
-            o.Albedo = stoneColor;
+            o.Albedo = stoneColor * IslandDirectionalLight(IN.worldNormal);
             o.Emission = stoneColor * lerp(_IslandGroundLight.rgb, _IslandSkyLight.rgb,
                 saturate(normalize(IN.worldNormal).y * 0.5 + 0.5)) * IslandAmbientFaceWeight(IN.worldNormal);
             o.Specular = 0;

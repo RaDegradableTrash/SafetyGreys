@@ -59,42 +59,25 @@ float CloudNoise3(float3 p)
                 lerp(lerp(CloudHash3(c+float3(0,0,1)),CloudHash3(c+float3(1,0,1)),f.x),
                      lerp(CloudHash3(c+float3(0,1,1)),CloudHash3(c+1),f.x),f.y),f.z);
 }
-void SeaVolumeClouds(float3 direction, float sceneDistance, out float3 color, out float opacity)
+// A stationary world-space density field; the camera only integrates rays through it.
+float SeaCloudDensity(float3 p, out float body, out float towerY, out float3 q)
 {
-    color=0; opacity=0;
-    if (_SeaHazeStrength < .001) return;
-    float3 origin=_WorldSpaceCameraPos;
     float baseY=_SeaIslandBounds.w+2;
-    float topY=baseY+1150;
-    float start=350, finish=min(2200,sceneDistance);
-    if (abs(direction.y) > .00001)
-    {
-        float a=(baseY-origin.y)/direction.y, b=(topY-origin.y)/direction.y;
-        start=max(start,min(a,b)); finish=min(finish,max(a,b));
-    }
-    else if (origin.y<baseY || origin.y>topY) return;
-    if (finish<=start) return;
-    float stride=(finish-start)/48;
-    float3 accumulated=0;
-    [loop] for(int j=0;j<48;j++)
-    {
-        float3 p=origin+direction*(start+(j+.5)*stride);
         float offshore=smoothstep(_SeaIslandBounds.z, _SeaIslandBounds.z+240, distance(p.xz,_SeaIslandBounds.xy));
-        if(offshore<.001) continue;
+        if(offshore<.001) {body=0;towerY=0;q=0;return 0;}
         float height=(p.y-baseY)/1150;
-        float3 q=p*float3(.009,.008,.009)+float3(_Time.y*.012,0,-_Time.y*.008);
+        q=p*float3(.009,.008,.009);
         float medium=CloudNoise3(q*2.07+13.4);
         float detail=CloudNoise3(q*4.17-float3(7.1,2.8,11.3));
-        float body=CloudNoise3(q)*.66+medium*.24+detail*.10;
+        body=CloudNoise3(q)*.66+medium*.24+detail*.10;
         float2 cell=floor(p.xz/650.0);
         float seed=CloudHash3(float3(cell,17));
         float2 center=(float2(CloudHash3(float3(cell,3)),CloudHash3(float3(cell,9)))-.5)*.20;
-        float radial=length((frac(p.xz/650.0)-.5-center)*2);
         // Far banks gradually lower and flatten into the horizon haze.
-        float bankDistance=distance((cell+.5)*650.0,_WorldSpaceCameraPos.xz);
+        float bankDistance=distance((cell+.5)*650.0,_SeaIslandBounds.xy);
         float horizonScale=lerp(1,.24,smoothstep(1000,2600,bankDistance));
         float towerHeight=lerp(420,1150,seed)*horizonScale;
-        float towerY=(p.y-baseY)/towerHeight;
+        towerY=(p.y-baseY)/towerHeight;
         float3 lobe=float3((frac(p.x/650.0)-.5-center.x)/.42,(towerY-.46)/.50,(frac(p.z/650.0)-.5-center.y)/.42);
         // Overlapping raised billows, with erosion on several spatial scales.
         // Keep density inside the bank: thresholding the whole noise field made
@@ -106,6 +89,31 @@ void SeaVolumeClouds(float3 direction, float sceneDistance, out float3 color, ou
         float mass=1-smoothstep(.89,.98,shape+erosion);
         float envelope=smoothstep(0,.035,height)*(1-smoothstep(.75,1,towerY))*mass*smoothstep(.12,.30,seed);
         float density=lerp(.65,1,body)*envelope*offshore*.010;
+    return density;
+}
+void SeaVolumeClouds(float3 direction, float sceneDistance, out float3 color, out float opacity)
+{
+    color=0; opacity=0;
+    if (_SeaHazeStrength < .001) return;
+    float3 origin=_WorldSpaceCameraPos;
+    float baseY=_SeaIslandBounds.w+2;
+    float topY=baseY+1150;
+    float start=0, finish=min(4200,sceneDistance);
+    if (abs(direction.y) > .00001)
+    {
+        float a=(baseY-origin.y)/direction.y, b=(topY-origin.y)/direction.y;
+        start=max(start,min(a,b)); finish=min(finish,max(a,b));
+    }
+    else if (origin.y<baseY || origin.y>topY) return;
+    if (finish<=start) return;
+    float stride=(finish-start)/64;
+    float3 accumulated=0;
+    [loop] for(int j=0;j<64;j++)
+    {
+        float3 p=origin+direction*(start+(j+.5)*stride);
+        float body,towerY; float3 q;
+        float density=SeaCloudDensity(p,body,towerY,q);
+        if(density<.000001)continue;
         float alpha=1-exp(-density*stride);
         float3 lit=_SeaHazeColor.rgb*lerp(.55,1.45,saturate(towerY*.9+body*.25));
         float upper=CloudNoise3(q+float3(.3,.8,.2))*.7+CloudNoise3(q+float3(.6,1.4,.4))*.3;

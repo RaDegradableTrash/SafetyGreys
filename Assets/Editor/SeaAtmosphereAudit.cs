@@ -88,7 +88,9 @@ public static class SeaAtmosphereAudit
                             landCount++; landError += Difference(full[i], noHaze[i]);
                             continue;
                         }
-                        if (x % 6 != 0 || y % 6 != 0 || Difference(noHaze[i], sky[i]) < 15) continue;
+                        // Reflected sky can legitimately match the sky reference.
+                        // Select sea samples by geometry, not by colour contrast.
+                        if (x % 6 != 0 || y % 6 != 0) continue;
                         var ray = camera.ViewportPointToRay(new Vector3((x + .5f) / Width, (y + .5f) / Height, 0));
                         if (!plane.Raycast(ray, out var distance)) continue;
                         var p = ray.GetPoint(distance);
@@ -114,8 +116,8 @@ public static class SeaAtmosphereAudit
                     if (farCount > 100) matchedSeamViews++;
                 }
             }
-            if (matchedSeamViews < 4) throw new InvalidOperationException("Not enough low-horizon and maximum-zoom sea/sky seam samples.");
             File.WriteAllText(Path.Combine(Path.GetTempPath(), "SafetyGreys-sea-atmosphere-metrics.txt"), report);
+            if (matchedSeamViews < 4) throw new InvalidOperationException("Not enough low-horizon and maximum-zoom sea/sky seam samples.\n" + report);
             Debug.Log("SEA ATMOSPHERE AUDIT PASSED\n" + report);
             Finish(0);
         }

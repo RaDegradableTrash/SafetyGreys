@@ -39,7 +39,9 @@ namespace PillarsAbove
         [SerializeField, Min(0f)] private float orbitSpeed = 13.5f;
         [SerializeField, Min(0f)] private float pitchSpeed = 10f;
         [SerializeField, Min(0f)] private float panSpeed = 0.032f;
-        [SerializeField, Min(0f)] private float keyboardMoveSpeed = 195f;
+        [SerializeField, Min(0f)] private float keyboardMoveSpeed = 390f;
+        private Vector2 planarVelocity, planarAcceleration;
+        private float zoomTarget, zoomVelocity;
         [SerializeField, Min(1f)] private float fastMoveMultiplier = 3f;
         [SerializeField, Min(0f)] private float keyboardVerticalSpeed = 40f;
         [SerializeField, Min(0f)] private float zoomSpeed = 10f;
@@ -66,7 +68,9 @@ namespace PillarsAbove
             controlledCamera.fieldOfView = 36f;
             controlledCamera.nearClipPlane = 0.1f;
             controlledCamera.farClipPlane = 8000f;
-            if (Application.isPlaying && GetComponent<AmbientBirdFlock>() == null) gameObject.AddComponent<AmbientBirdFlock>();
+            zoomTarget = orbitDistance;
+            if (Application.isPlaying && FindAnyObjectByType<AmbientBirdFlock>() == null)
+                new GameObject("World seabird flock").AddComponent<AmbientBirdFlock>();
         }
 
         private void LateUpdate()
@@ -77,7 +81,7 @@ namespace PillarsAbove
 
         private void HandleInput()
         {
-            if (WorldCommandConsole.IsOpen) { SetGestureCursor(false); return; }
+            if (WorldCommandConsole.IsOpen) { planarVelocity = planarAcceleration = Vector2.zero; zoomTarget = orbitDistance; zoomVelocity = 0; SetGestureCursor(false); return; }
             var position = Input.mousePosition;
             var deltaPixels = gestureActive ? (position - lastMousePosition) * 0.02f : Vector3.zero;
             lastMousePosition = position;
@@ -101,9 +105,7 @@ namespace PillarsAbove
             }
 
             // Proportional zoom stays precise nearby and crosses the archipelago quickly.
-            orbitDistance = Mathf.Clamp(
-                orbitDistance * Mathf.Exp(-Input.mouseScrollDelta.y * zoomSpeed * 0.012f),
-                minimumDistance, maximumDistance);
+            SmoothZoom(Input.mouseScrollDelta.y, Time.unscaledDeltaTime);
             var horizontal = (Input.GetKey(KeyCode.D) ? 1f : 0f) - (Input.GetKey(KeyCode.A) ? 1f : 0f);
             var forwardInput = (Input.GetKey(KeyCode.W) ? 1f : 0f) - (Input.GetKey(KeyCode.S) ? 1f : 0f);
             var vertical = (Input.GetKey(KeyCode.E) ? 1f : 0f) - (Input.GetKey(KeyCode.Q) ? 1f : 0f);
@@ -111,16 +113,25 @@ namespace PillarsAbove
                 Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift), Time.unscaledDeltaTime);
         }
 
+        private void SmoothZoom(float scroll, float deltaTime)
+        {
+            zoomTarget = Mathf.Clamp(zoomTarget * Mathf.Exp(-scroll * zoomSpeed * .012f), minimumDistance, maximumDistance);
+            orbitDistance = Mathf.SmoothDamp(orbitDistance, zoomTarget, ref zoomVelocity, .20f, Mathf.Infinity, deltaTime);
+        }
+
         // A yaw-only basis keeps WASD horizontal at every camera pitch.
         private void MoveKeyboard(Vector2 input, float vertical, bool fast, float deltaTime)
         {
             if (WorldCommandConsole.IsOpen) return;
             var distanceScale = Mathf.Clamp(orbitDistance / 480f, .15f, 2.5f);
-            var speedScale = distanceScale * (fast ? fastMoveMultiplier : 1f) * deltaTime;
+            var speedScale = distanceScale * (fast ? fastMoveMultiplier : 1f);
             var planar = Vector2.ClampMagnitude(input, 1f);
             var movement = Quaternion.Euler(0, orbitYaw, 0) * new Vector3(planar.x, 0, planar.y);
-            targetHorizontal += new Vector2(movement.x, movement.z) * (keyboardMoveSpeed * speedScale);
-            targetHeight = Mathf.Clamp(targetHeight + vertical * keyboardVerticalSpeed * speedScale,
+            var desired = new Vector2(movement.x, movement.z) * (keyboardMoveSpeed * speedScale);
+            var previousVelocity = planarVelocity;
+            planarVelocity = Vector2.SmoothDamp(planarVelocity, desired, ref planarAcceleration, .22f, Mathf.Infinity, deltaTime);
+            targetHorizontal += (previousVelocity + planarVelocity) * (.5f * deltaTime);
+            targetHeight = Mathf.Clamp(targetHeight + vertical * keyboardVerticalSpeed * speedScale * deltaTime,
                 verticalRange.x, verticalRange.y);
         }
 

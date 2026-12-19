@@ -3,6 +3,7 @@ Shader "PillarsAbove/AmbientBird"
  Properties { _Color("Plumage",Color)=(.8,.8,.8,1) }
  SubShader {
  Tags { "RenderType"="Opaque" }
+ Cull Off
  CGPROGRAM
  #pragma surface surf Lambert fullforwardshadows
  #pragma target 3.0

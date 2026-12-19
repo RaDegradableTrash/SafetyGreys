@@ -75,6 +75,8 @@ Shader "PillarsAbove/OceanFoam"
             #include "Lighting.cginc"
             #include "AutoLight.cginc"
             #include "PillarsAboveSeaAtmosphere.cginc"
+            #include "PillarsAboveLighting.cginc"
+            half4 _SeaReflectionZenith;
 
             fixed4 _ShallowColor;
             fixed4 _MidColor;
@@ -303,17 +305,21 @@ Shader "PillarsAbove/OceanFoam"
                     : max(0, length(i.worldPosition.xz - _ShoreCenterRadius.xy) - _ShoreCenterRadius.w);
                 fixed3 waterColor = WaterDepthColor(i.worldPosition.xz, coastDistance, _DepthColorRange,
                     _ShallowColor.rgb, _MidColor.rgb, _DeepColor.rgb);
-                waterColor *= lerp(.98, 1.02, wrappedDiffuse);
+                // Absorption retains a deep body colour beneath reflected light.
+                waterColor *= lerp(.70, .92, wrappedDiffuse);
                 // Cast shadows attenuate direct/body light, not the reflected open sky.
                 waterColor *= lerp(1.0 - _ShadowStrength, 1.0, attenuation);
+                float bodyExposure = _SeaWaterExposure > .001h ? _SeaWaterExposure : 1.0h;
+                waterColor *= bodyExposure;
                 // Broad Fresnel reflection gives a liquid surface without white glitter
                 // or a moving depth-color pattern. No micro-ripple normal overlay.
                 float fresnel=.02+.98*pow(1-saturate(dot(normal,viewDirection)),5);
                 float3 reflected=reflect(-viewDirection,normal);
-                float3 reflectedSky=lerp(_MidColor.rgb*.8,_HorizonColor.rgb*.9,saturate(reflected.y*.8+.3));
-                waterColor=lerp(waterColor,reflectedSky,fresnel);
-                float sheen=pow(saturate(dot(normal,normalize(viewDirection+lightDirection))),120)*.10;
-                waterColor+=float3(.10,.18,.22)*sheen*attenuation;
+                float3 reflectedSky=lerp(_SeaHazeColor.rgb,_SeaReflectionZenith.rgb,smoothstep(0,.65,reflected.y));
+                waterColor=lerp(waterColor,reflectedSky,fresnel*.85);
+                float sunSpec=pow(saturate(dot(normal,normalize(viewDirection+_IslandSunDirection.xyz))),256);
+                float moonSpec=pow(saturate(dot(normal,normalize(viewDirection+_IslandMoonDirection.xyz))),320);
+                waterColor+=(_IslandSunRadiance.rgb*sunSpec*2.5+_IslandMoonRadiance.rgb*moonSpec)*attenuation;
                 // Depth colors are stationary; wave normals contribute only subtle lighting.
                 // Reflected sky remains visible inside cast shadows.
 
@@ -323,13 +329,12 @@ Shader "PillarsAbove/OceanFoam"
                 float contact = (1.0 - smoothstep(.12, _ShoreFoamDistance, shoreDistance))
                     * smoothstep(.25, .8, shoreNoise) * _ShoreFoamStrength;
                 float foam = saturate(contact);
-                waterColor = lerp(waterColor, _FoamColor.rgb, foam * .42);
+                waterColor = lerp(waterColor, _FoamColor.rgb * bodyExposure, foam * .42);
 
                 // Only sea fades into offshore cloud banks. The coast-distance
                 // clearance protects island waters even at maximum camera zoom;
                 // no fog term is applied to terrain or player building materials.
                 float seaDistance = distance(_WorldSpaceCameraPos.xyz, i.worldPosition);
-                waterColor *= _SeaWaterExposure > .001h ? _SeaWaterExposure : 1.0h;
                 float aerial = smoothstep(_SeaHazeDistances.x, _SeaHazeDistances.y, seaDistance) * _SeaHazeStrength;
                 waterColor = lerp(waterColor, SeaHazeRadiance(-viewDirection), aerial);
                 float3 cloudColor=0; float cloudAlpha=0;

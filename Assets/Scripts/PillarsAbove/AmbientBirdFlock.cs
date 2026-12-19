@@ -1,7 +1,7 @@
 using UnityEngine;
 namespace PillarsAbove
 {
-    [DisallowMultipleComponent, RequireComponent(typeof(Camera))]
+    [DisallowMultipleComponent]
     public sealed class AmbientBirdFlock : MonoBehaviour
     {
         private sealed class Bird
@@ -13,7 +13,7 @@ namespace PillarsAbove
         }
         private readonly Bird[] birds = new Bird[18];
         private readonly Vector3[] snapshot = new Vector3[18];
-        private Camera view;
+        private PillarGridGenerator world;
         private GameObject model;
         private Material[] palette;
         private int count;
@@ -26,24 +26,27 @@ namespace PillarsAbove
         public int FollowDecisions {get;private set;}
         private void Awake()
         {
-            view=GetComponent<Camera>();
             model=Resources.Load<GameObject>("AmbientBirds/Seabird");
             var shader=Shader.Find("PillarsAbove/AmbientBird");
-            var colors=new[]{new Color(.78f,.80f,.76f),new Color(.25f,.31f,.35f),new Color(.035f,.045f,.06f),new Color(.60f,.40f,.13f)};
-            palette=new Material[4];
-            for(var i=0;i<4;i++) { palette[i]=new Material(shader){name="Gull shared palette "+i,enableInstancing=true};palette[i].color=colors[i]; }
+            var colors=new[]{new Color(.83f,.84f,.82f)};
+            palette=new Material[1];
+            palette[0]=new Material(shader){name="Gull pale grey",enableInstancing=true};palette[0].color=colors[0];
             if(model==null) { Debug.LogError("Authored seabird FBX is missing",this); enabled=false; }
         }
         public void BeginPass()
         {
             if(model==null || count>0) return;
-            count=Random.Range(9,17); age=0; duration=Random.Range(5.5f,8f); decisionTime=0;
-            var reverse=Random.value>.5f;
-            var depth=Random.Range(38f,58f);
-            var row=Random.Range(.57f,.78f);
-            start=view.ViewportToWorldPoint(new Vector3(reverse?1.18f:-.18f,row,depth));
-            end=view.ViewportToWorldPoint(new Vector3(reverse?-.25f:1.25f,row+Random.Range(-.12f,.08f),depth+Random.Range(-8f,8f)));
-            up=view.transform.up;
+            if(world==null)world=FindAnyObjectByType<PillarGridGenerator>();
+            if(world==null || world.PillarQuads.Count==0)return;
+            var bounds=new Bounds(world.GetIslandSurfaceCenter(0),Vector3.zero);
+            for(var i=1;i<world.PillarQuads.Count;i++)bounds.Encapsulate(world.GetIslandSurfaceCenter(i));
+            var heading=Quaternion.Euler(0,Random.Range(0f,360f),0)*Vector3.forward;
+            var span=Mathf.Max(bounds.extents.x,bounds.extents.z)+100;
+            var center=bounds.center+Vector3.Cross(heading,Vector3.up)*Random.Range(-span*.5f,span*.5f);
+            center.y=bounds.max.y+Random.Range(18f,45f);
+            start=center-heading*span; end=center+heading*span;
+            count=Random.Range(9,17); age=0; duration=Vector3.Distance(start,end)/6f; decisionTime=0;
+            up=Vector3.up;
             for(var i=0;i<count;i++)
             {
                 var b=birds[i];
@@ -57,13 +60,13 @@ namespace PillarsAbove
                     foreach(var renderer in instance.GetComponentsInChildren<MeshRenderer>())
                     {
                         var slots=renderer.sharedMaterials;
-                        for(var j=0;j<slots.Length;j++) { var n=slots[j]!=null?slots[j].name:""; slots[j]=palette[n.Contains("Slate")?1:n.Contains("Charcoal")?2:n.Contains("Ochre")?3:0]; }
+                        for(var j=0;j<slots.Length;j++) slots[j]=palette[0];
                         renderer.sharedMaterials=slots;
                     }
                 }
-                b.Position=start+view.transform.right*Random.Range(-3f,3f)+up*Random.Range(-3f,3f)+view.transform.forward*Random.Range(-4f,4f);
+                b.Position=start+Vector3.Cross(heading,up)*Random.Range(-5f,5f)+up*Random.Range(-3f,3f)+heading*Random.Range(-5f,5f);
                 b.Velocity=(end-start)/duration; b.Desired=b.Velocity;
-                b.Phase=Random.value*6.28f; b.WingRate=Random.Range(1.4f,2.0f); b.Scale=Random.Range(.65f,.95f);
+                b.Phase=Random.value*6.28f; b.WingRate=Random.Range(1.1f,1.6f); b.Scale=Random.Range(1.2f,1.7f);
                 b.Root.position=b.Position; b.Root.rotation=Quaternion.LookRotation(b.Velocity,Vector3.up);
                 b.Root.gameObject.SetActive(true); b.Root.localScale=Vector3.one*b.Scale;
             }
@@ -83,7 +86,8 @@ namespace PillarsAbove
         private void Decide()
         {
             for(var i=0;i<count;i++) snapshot[i]=birds[i].Position;
-            var food=Vector3.Lerp(start,end,Mathf.Clamp01(age/duration+.22f))+up*Mathf.Sin(age*.55f)*1.2f;
+            var lead=10f/Mathf.Max(Vector3.Distance(start,end),1f);
+            var food=Vector3.Lerp(start,end,Mathf.Clamp01(age/duration+lead))+up*Mathf.Sin(age*.55f)*1.2f;
             for(var i=0;i<count;i++)
             {
                 var p=snapshot[i]; var best=p;var bestFitness=Fitness(p,food,i);
@@ -109,12 +113,14 @@ namespace PillarsAbove
                     var score=Fitness(candidate,food,i);
                     if(score>bestFitness) {best=candidate;bestFitness=score;PreyDecisions++;}
                 }
-                var steering=(best-p).normalized*2.5f;
+                var steering=(best-p).normalized*1.2f;
                 for(var j=0;j<count;j++) if(j!=i)
                 {
                     var d=p-snapshot[j]; if(d.sqrMagnitude<2.25f) steering+=d/Mathf.Max(d.sqrMagnitude,.08f)*3;
                 }
-                birds[i].Desired=(end-start)/duration+steering+(food-p)*.25f;
+                // World routes are long. A percentage-based lead/correction would
+                // accelerate the flock to tens of metres per second on large islands.
+                birds[i].Desired=Vector3.ClampMagnitude((end-start)/duration+steering+Vector3.ClampMagnitude((food-p)*.12f,1.2f),7f);
             }
         }
         private void Update()
