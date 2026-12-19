@@ -25,12 +25,15 @@ float3 OceanSpectrum(float2 xz, float time, float energy, float speed, float pri
     {
         float seed=mode*1.0;
         float r=WaterHash(float2(seed+1,13.7));
-        float angle=.48+(r-.5)*1.65;
+        float angle=.48+(r-.5)*2.4;
         if(mode%5==4) angle+=1.35;
         float2 direction=float2(cos(angle),sin(angle));
-        float wavelength=max(primary,8)*3.684210526*pow(.88,seed);
+        float bandJitter=(WaterHash(float2(seed+23,7.9))-.5)*.65;
+        float wavelength=max(primary,8)*3.684210526*pow(.88,seed+bandJitter);
         float k=6.28318530718/wavelength;
-        float amplitude=.22*pow(.88,seed)*min(max(energy,0),3.0);
+        // Rayleigh magnitude plus uniform phase gives Gaussian complex seed coefficients.
+        float gaussianMagnitude=clamp(sqrt(-2*log(max(WaterHash(float2(seed+41,5.3)),.0001)))*.65,.35,1.6);
+        float amplitude=.22*pow(.88,seed)*gaussianMagnitude*min(max(energy,0),3.0);
         float phase=dot(xz,direction)*k-sqrt(9.81*k)*time*(speed/4.2)
             +WaterHash(float2(seed+7,3.1))*6.28318530718;
         float sine,cosine; sincos(phase,sine,cosine);

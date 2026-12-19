@@ -69,17 +69,24 @@ public static class WorldPerformanceAudit
             Frames.Add(elapsed);
             if (Frames.Count < (stage == 0 ? 24 : 12)) return;
             Frames.Sort();
-            report += $"{(stage == 0 ? "idle" : "allGrid")}: meanMs={Frames.Average():F3}, medianMs={Frames[Frames.Count / 2]:F3}, p95Ms={Frames[(int)(Frames.Count * .95)]:F3}\n";
+            var scenario = stage == 0 ? "idle" : stage == 1 ? "birds" : "allGrid";
+            report += $"{scenario}: meanMs={Frames.Average():F3}, medianMs={Frames[Frames.Count / 2]:F3}, p95Ms={Frames[(int)(Frames.Count * .95)]:F3}\n";
             var previousTarget = RenderTexture.active;
             RenderTexture.active = target;
             var capture = new Texture2D(target.width, target.height, TextureFormat.RGB24, false);
             capture.ReadPixels(new Rect(0, 0, target.width, target.height), 0, 0);
             capture.Apply();
-            File.WriteAllBytes(Path.Combine(Path.GetTempPath(), stage == 0 ? "SafetyGreys-performance-world.png" : "SafetyGreys-performance-grid.png"), capture.EncodeToPNG());
+            File.WriteAllBytes(Path.Combine(Path.GetTempPath(), "SafetyGreys-performance-" + scenario + ".png"), capture.EncodeToPNG());
             UnityEngine.Object.DestroyImmediate(capture);
             RenderTexture.active = previousTarget;
             Frames.Clear();
             if (stage++ == 0)
+            {
+                camera.GetComponent<AmbientBirdFlock>().BeginPass();
+                warmup = 3;
+                return;
+            }
+            if (stage == 2)
             {
                 var flags = BindingFlags.NonPublic | BindingFlags.Instance;
                 ((GameObject)typeof(PillarGridGenerator).GetField("pillarHighlightGridLinesObject", flags).GetValue(world)).SetActive(true);

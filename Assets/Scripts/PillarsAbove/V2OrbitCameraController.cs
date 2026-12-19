@@ -66,6 +66,7 @@ namespace PillarsAbove
             controlledCamera.fieldOfView = 36f;
             controlledCamera.nearClipPlane = 0.1f;
             controlledCamera.farClipPlane = 8000f;
+            if (Application.isPlaying && GetComponent<AmbientBirdFlock>() == null) gameObject.AddComponent<AmbientBirdFlock>();
         }
 
         private void LateUpdate()

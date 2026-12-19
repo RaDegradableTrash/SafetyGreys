@@ -57,11 +57,13 @@ namespace PillarsAbove
             for(var mode=0;mode<16;mode++)
             {
                 var r=MotionHash(new Vector2(mode+1,13.7f));
-                var angle=.48f+(r-.5f)*1.65f;
+                var angle=.48f+(r-.5f)*2.4f;
                 if(mode%5==4) angle+=1.35f;
                 var direction=new Vector2(Mathf.Cos(angle),Mathf.Sin(angle));
-                var k=2*Mathf.PI/(Mathf.Max(primaryWaveLength,8f)*3.684210526f*Mathf.Pow(.88f,mode));
-                var amplitude=.22f*Mathf.Pow(.88f,mode)*Mathf.Clamp(waveAmplitude,0,3f);
+                var bandJitter=(MotionHash(new Vector2(mode+23,7.9f))-.5f)*.65f;
+                var k=2*Mathf.PI/(Mathf.Max(primaryWaveLength,8f)*3.684210526f*Mathf.Pow(.88f,mode+bandJitter));
+                var magnitude=Mathf.Clamp(Mathf.Sqrt(-2*Mathf.Log(Mathf.Max(MotionHash(new Vector2(mode+41,5.3f)),.0001f)))*.65f,.35f,1.6f);
+                var amplitude=.22f*Mathf.Pow(.88f,mode)*magnitude*Mathf.Clamp(waveAmplitude,0,3f);
                 var phase=Vector2.Dot(xz,direction)*k-Mathf.Sqrt(9.81f*k)*time*(waveSpeed/4.2f)
                     +MotionHash(new Vector2(mode+7,3.1f))*2*Mathf.PI;
                 height+=amplitude*Mathf.Sin(phase);
